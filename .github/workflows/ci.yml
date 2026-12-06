@@ -210,13 +210,15 @@ jobs:
       - name: Test benchmark runner (Unix)
         if: runner.os != 'Windows'
         run: |
-          build/benchmarks/coreapp_benchmarks --list
+          build/benchmarks/coreapp_benchmarks --config=benchmarks/config/article1_matrix.json --list
           build/benchmarks/coreapp_benchmarks --help
           build/benchmarks/coreapp_benchmarks
+          build/benchmarks/coreapp_benchmarks --config=benchmarks/config/article1_matrix.json --filter='article1/malloc/random/fixed_small'
       
       - name: Test benchmark runner (Windows)
         if: runner.os == 'Windows'
         run: |
-          build\benchmarks\Release\coreapp_benchmarks.exe --list
+          build\benchmarks\Release\coreapp_benchmarks.exe --config=benchmarks/config/article1_matrix.json --list
           build\benchmarks\Release\coreapp_benchmarks.exe --help
           build\benchmarks\Release\coreapp_benchmarks.exe
+          build\benchmarks\Release\coreapp_benchmarks.exe --config=benchmarks/config/article1_matrix.json --filter=article1/malloc/random/fixed_small

@@ -63,6 +63,9 @@ set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 
 FetchContent_MakeAvailable(googletest)
 
+# Keep warnings visible in GoogleTest without applying the project warning policy.
+set_target_properties(gtest gtest_main PROPERTIES COMPILE_WARNING_AS_ERROR OFF)
+
 # ---------------------------------------------------------------------------
 # nlohmann/json  (header-only, used by benchmarks scenario loader)
 # ---------------------------------------------------------------------------
