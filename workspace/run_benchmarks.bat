@@ -14,7 +14,7 @@
 ::     run_benchmarks.bat --filter=article1/malloc/*
 ::
 ::   With custom config:
-::     run_benchmarks.bat --config=config\article1_matrix.json --format=all --out=runs\run1
+::     run_benchmarks.bat --config=..\benchmarks\config\article1_matrix.json --format=all --out=runs\run1
 ::
 ::   Full dataset run (all outputs + manifest):
 ::     run_benchmarks.bat --format=all --out=runs\run1 --repetitions=10
@@ -36,6 +36,8 @@ for %%P in (
     "..\build\bench\benchmarks\coreapp_benchmarks.exe"
     "..\build\benchmarks\Release\coreapp_benchmarks.exe"
     "..\build\benchmarks\Debug\coreapp_benchmarks.exe"
+    "..\build\benchmarks\benchmarks\Release\coreapp_benchmarks.exe"
+    "..\build\benchmarks\benchmarks\Debug\coreapp_benchmarks.exe"
     "..\cmake-build-debug\benchmarks\coreapp_benchmarks.exe"
     "..\cmake-build-release\benchmarks\coreapp_benchmarks.exe"
 ) do (

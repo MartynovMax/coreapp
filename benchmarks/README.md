@@ -1,129 +1,67 @@
 # Benchmarks
 
-Experiment runner for memory subsystem benchmarks.
+CoreApp's C++20 runner measures memory allocators and exports data for offline analysis.
 
-## Build
+## Build and run
 
-```bash
-cmake -B build -DBUILD_BENCHMARKS=ON
-cmake --build build
-```
-
-## Usage
-
-List available experiments:
-```bash
-./build/coreapp_benchmarks --list
-```
-
-Run all experiments:
-```bash
-./build/coreapp_benchmarks
-```
-
-Run with options:
-```bash
-./build/coreapp_benchmarks --filter=arena/* --seed=42 --warmup=3 --repetitions=10
-```
-
-## CLI Flags
-
-- `--list` - List all available experiments
-- `--filter=<pattern>` - Run experiments matching pattern (wildcards: *, ?)
-- `--seed=<u64>` - Set deterministic seed (default: 0)
-- `--warmup=<n>` - Number of warmup iterations (default: 3)
-- `--repetitions=<n>` - Number of measured repetitions (default: 5)
-- `--min-repetitions=<n>` - Minimum repetitions for valid run (default: 5)
-- `--format=<mode>` - Output format (default: text)
-  - `none` - Silent (no output)
-  - `text` - Human-readable console output
-  - `jsonl` - Time-series JSONL event log
-  - `summary` - CSV summary with aggregated metrics
-  - `all` - All formats (text + jsonl + summary)
-- `--out=<path>` - Output file base path (creates `<path>.jsonl` and/or `<path>.csv`)
-- `--measurements=<list>` - Comma-separated measurement systems (e.g., `timer,counter,snapshot`)
-- `--help`, `-h` - Show help message
-- `--verbose`, `-v` - Enable verbose output
-
-### Structured Outputs
-
-For machine-readable outputs suitable for analysis and archival:
+Start in the repository root. Use CMake 3.20 or newer and a C++20 compiler. For a single-config generator on Linux or macOS:
 
 ```bash
-# Time-series event log (JSONL)
-./coreapp_benchmarks --format=jsonl --out=results/run1 --measurements=timer,counter
-
-# Summary metrics (CSV)
-./coreapp_benchmarks --format=summary --out=results/run1 --measurements=timer,counter
-
-# Both outputs
-./coreapp_benchmarks --format=all --out=results/run1 --measurements=timer,counter
+cmake -S . -B build -DBUILD_BENCHMARKS=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target coreapp_benchmarks
+./build/benchmarks/coreapp_benchmarks --config=benchmarks/config/article1_matrix.json --list
 ```
 
-See [`output/README.md`](output/README.md) for detailed schema documentation.
+For Visual Studio on Windows:
 
-## Offline Analysis Tool
+```powershell
+cmake -S . -B build -DBUILD_BENCHMARKS=ON
+cmake --build build --config Release --target coreapp_benchmarks
+.\build\benchmarks\Release\coreapp_benchmarks.exe --config=benchmarks/config/article1_matrix.json --list
+```
 
-The `analysis/` directory contains a Python package for offline ingestion,
-validation, reporting, comparison, and plotting of benchmark outputs.
-
-### Quick start
+Run the three matching allocator scenarios and save CSV and JSONL output:
 
 ```bash
-# From the benchmarks/ directory:
-
-# Report for a single run
-python -m analysis report --input results/run1
-
-# Compare two runs
-python -m analysis compare --baseline results/run1 --candidate results/run2
-
-# Latency bar chart
-python -m analysis plot --input results/run1 --kind latency --output latency.png
-
-# All commands support optional filters:
-python -m analysis report --input results/run1 --allocator tlsf --experiment exp_A
+mkdir -p results
+./build/benchmarks/coreapp_benchmarks \
+  --config=benchmarks/config/article1_matrix.json \
+  --filter='article1/*/random/fixed_small' \
+  --seed=42 --warmup=3 --repetitions=5 \
+  --measurements=timer,counter --format=all --out=results/fixed-small
 ```
 
-### Local web UI (no CLI required)
+Omit the filter to run every registered experiment. To run the full article matrix with per-scenario artifacts, see the [workspace batch workflow](../workspace/README.md).
+
+## CLI flags
+
+| Option | Purpose |
+| --- | --- |
+| `--list` | List registered experiments. |
+| `--config=<path>` | Load JSON scenario definitions and defaults. |
+| `--filter=<pattern>` | Select experiments using wildcard characters. Quote the pattern in your shell. |
+| `--seed=<u64>` | Set the workload seed. |
+| `--warmup=<n>, --repetitions=<n>, --min-repetitions=<n>` | Control warmup, measured runs, and the minimum valid repetition count. |
+| `--format=<mode>` | Select none, text, jsonl, summary, or all. |
+| `--out=<path>` | Set the base path for structured output. |
+| `--measurements=<list>` | Select measurement systems such as timer,counter,snapshot. |
+| `--batch, --run-prefix=<name>, --dry-run` | Batch execution, output prefix, and preview of planned scenarios. |
+| `--help, --verbose` | Show CLI help or enable verbose output. |
+
+See the [output format guide](output/README.md) for schema details and the [timing protocol](docs/timing_noise_control_protocol.md) for measurement methodology.
+
+## Analyze a run
+
+After running the example above, start from the repository root:
 
 ```bash
-# Windows — double-click or run:
-run_ui.bat
-
-# Linux / macOS:
-./run_ui.sh
+python -m pip install -r benchmarks/analysis/requirements.txt
+cd benchmarks
+python -m analysis report --input ../results/fixed-small
+python -m analysis plot --input ../results/fixed-small --kind latency --output ../results/fixed-small-latency.png
 ```
 
-Opens a browser UI at `http://localhost:8501` with three pages:
-**Single Run** · **Compare Runs** · **Plots**.
-
-### CLI via wrapper scripts (no need to type `python -m`)
-
-```bat
-:: Windows
-run_analysis.bat report  --input results\run1
-run_analysis.bat compare --baseline results\run1 --candidate results\run2
-run_analysis.bat plot    --input results\run1 --kind latency --output latency.png
-run_analysis.bat --help
-```
-
-```bash
-# Linux / macOS
-./run_analysis.sh report  --input results/run1
-./run_analysis.sh compare --baseline results/run1 --candidate results/run2
-./run_analysis.sh plot    --input results/run1 --kind latency --output latency.png
-./run_analysis.sh --help
-```
-
-### Running the analysis tests
-
-```bash
-# From the benchmarks/ directory:
-python -m pytest analysis/tests/ -v
-```
-
-See [`analysis/README.md`](analysis/README.md) for full documentation.
+The [analysis guide](analysis/README.md) covers comparisons, filters, and plots. The [Tkinter desktop UI](analysis/README.md#desktop-ui) is also available.
 
 ## Exit Codes
 

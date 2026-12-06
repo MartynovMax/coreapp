@@ -17,6 +17,6 @@ echo "[batch] Starting full matrix batch run..."
 echo "[batch] Working dir: $PWD"
 echo
 
-./run_benchmarks.sh --batch --config=config/article1_matrix.json --filter=article1/* --format=all --measurements=timer,counter "$@"
+./run_benchmarks.sh --batch --config=../benchmarks/config/article1_matrix.json --filter="article1/*" --format=all --measurements=timer,counter "$@"
 
 

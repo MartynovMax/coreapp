@@ -7,9 +7,6 @@ It separates runtime artifacts (configs, scripts, results) from source code (`be
 
 ```
 workspace/
-├── config/                      # Input configuration files
-│   └── article1_matrix.json     # Experiment matrix definition
-│
 ├── runs/                        # Output results (gitignored)
 │   └── article1/
 │       └── 20260419_143000/     # Timestamped batch run
@@ -30,7 +27,9 @@ workspace/
 
 ## Quick Start
 
-### Run the full experiment matrix (Task 9)
+### Run the full experiment matrix
+
+[Build the runner](../benchmarks/README.md#build-and-run), then run from this directory.
 
 ```bash
 # Windows
@@ -41,7 +40,7 @@ run_batch.bat
 ```
 
 This will:
-1. Run all 31 article1 scenarios sequentially
+1. Run all 39 allocator scenarios sequentially
 2. Create `runs/article1/<timestamp>/` with auto-generated output
 3. Write per-scenario data in `raw/<scenario>/`
 4. Merge all summaries into a single `summary.csv`
@@ -50,7 +49,7 @@ This will:
 ### Run a single experiment
 
 ```bash
-run_benchmarks.bat --filter=article1/malloc/fifo/* --format=all --out=runs/manual/test1
+run_benchmarks.bat --config=../benchmarks/config/article1_matrix.json --filter=article1/malloc/fifo/fixed_small --format=all --out=runs/manual/test1
 ```
 
 ### Analyze results
@@ -61,7 +60,4 @@ run_analysis.bat report --input runs/article1/20260419_143000
 
 ## Configuration
 
-Edit `config/article1_matrix.json` to modify scenarios, workload profiles, or exclusions.
-The JSON file in this directory is the canonical runtime config. A copy also exists in
-`benchmarks/config/` for unit tests.
-
+The batch scripts load the [versioned scenario matrix](../benchmarks/config/article1_matrix.json). Pass a different file with `--config=<path>` to use a custom matrix.

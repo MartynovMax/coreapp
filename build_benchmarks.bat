@@ -34,18 +34,16 @@ if %errorlevel% neq 0 (
 echo.
 echo =========================================
 echo   Build completed successfully!
-echo   Executable: build\benchmarks\Debug\coreapp_benchmarks.exe
+echo   Executable: build\benchmarks\benchmarks\Debug\coreapp_benchmarks.exe
 echo =========================================
 echo.
 echo Opening Visual Studio solution...
 start build\benchmarks\coreapp.sln
 echo.
-echo Run with: build\benchmarks\Debug\coreapp_benchmarks.exe --help
+echo Run with: build\benchmarks\benchmarks\Debug\coreapp_benchmarks.exe --help
 echo.
-echo NOTE: Run from the benchmarks\ directory so config\ paths resolve:
-echo   cd benchmarks
-echo   ..\build\benchmarks\Debug\coreapp_benchmarks.exe --help
-echo   -- or use: benchmarks\run_benchmarks.bat
+echo To list the article matrix from the repository root:
+echo   build\benchmarks\benchmarks\Debug\coreapp_benchmarks.exe --config=benchmarks/config/article1_matrix.json --list
 echo.
 
 pause

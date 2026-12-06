@@ -20,6 +20,9 @@ set FORMAT=all
 if exist "build\bench\benchmarks\coreapp_benchmarks.exe" (
     set EXE=build\bench\benchmarks\coreapp_benchmarks.exe
     echo Using Bench build (Ninja, RelWithDebInfo^)
+) else if exist "build\benchmarks\Release\coreapp_benchmarks.exe" (
+    set EXE=build\benchmarks\Release\coreapp_benchmarks.exe
+    echo Using VS Release build
 ) else if exist "build\benchmarks\benchmarks\Release\coreapp_benchmarks.exe" (
     set EXE=build\benchmarks\benchmarks\Release\coreapp_benchmarks.exe
     echo Using VS Release build
@@ -29,9 +32,9 @@ if exist "build\bench\benchmarks\coreapp_benchmarks.exe" (
 ) else (
     echo ERROR: coreapp_benchmarks.exe not found.
     echo.
-    echo Build with Ninja (recommended^):
-    echo   cmake --preset bench
-    echo   cmake --build build\bench
+    echo Build a Release executable:
+    echo   cmake -S . -B build -DBUILD_BENCHMARKS=ON
+    echo   cmake --build build --config Release --target coreapp_benchmarks
     echo.
     echo Or with Visual Studio:
     echo   build_benchmarks.bat
@@ -61,6 +64,7 @@ echo.
 echo --- Dry Run (planned scenarios) ---
 echo.
 %EXE% --config=%CONFIG% --measurements=%MEASUREMENTS% --format=%FORMAT% --batch --dry-run
+if errorlevel 1 exit /b %errorlevel%
 echo.
 
 :: ----------------------------------------------------------------
@@ -87,7 +91,7 @@ echo.
 echo ==============================================================
 if %EXIT_CODE%==0 (
     echo   All scenarios completed successfully!
-) else if %EXIT_CODE%==3 (
+) else if %EXIT_CODE%==4 (
     echo   Partial failure: some scenarios failed.
 ) else (
     echo   Batch failed with exit code %EXIT_CODE%

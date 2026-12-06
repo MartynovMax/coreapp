@@ -151,22 +151,15 @@ No browser required — runs as a native window.  Tkinter ships with standard Py
 
 ### Launch
 
-```bat
-:: Windows — double-click or run from any directory:
-run_ui.bat
+Use a Python installation with Tkinter and install the dependencies from the repository root.
 
-:: or directly:
-python analysis/ui.py
+```bash
+python -m pip install -r benchmarks/analysis/requirements.txt
+cd benchmarks
 python -m analysis.ui
 ```
 
-```bash
-# Linux / macOS:
-./run_ui.sh
-
-# or directly:
-python analysis/ui.py
-```
+The [workspace directory](../../workspace/README.md) also contains launchers for Windows and Linux/macOS.
 
 ### Pages
 

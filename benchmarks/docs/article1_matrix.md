@@ -3,8 +3,7 @@
 Matrix of benchmark scenarios for collecting data for Article 1:
 **"Allocation and Lifetime Design Space in C++ Systems"**
 
-Source of truth: [`config/article1_matrix.json`](../config/article1_matrix.json)  
-Runner usage: `coreapp_benchmarks --filter=article1/* --measurements=timer,counter --format=all --out=results/article1_run1`
+The [runner configuration](../config/article1_matrix.json) contains all 39 scenarios. The [benchmark guide](../README.md) shows how to load it with `--config`.
 
 ---
 
@@ -18,7 +17,7 @@ Runner usage: `coreapp_benchmarks --filter=article1/* --measurements=timer,count
 
 ---
 
-## Full Matrix (31 scenarios)
+## Baseline matrix (31 scenarios)
 
 `✓` — valid scenario · `✗` — excluded (see reasons below)
 
@@ -93,6 +92,15 @@ Runner usage: `coreapp_benchmarks --filter=article1/* --measurements=timer,count
 | **Total**         | **31** |
 
 ---
+
+## Extended workloads (8 scenarios)
+
+| Workload | Lifetime | Allocators |
+| --- | --- | --- |
+| Fixed-size, scaled to one million operations | Random | malloc, fixed-size pool, segregated free list |
+| Variable-size, scaled to one million operations | Random | malloc, segregated free list |
+| High churn | Random | malloc, segregated free list |
+| 32-byte requests matched to one size class | Random | segregated free list |
 
 ## Exclusion Rules
 

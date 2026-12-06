@@ -4,6 +4,7 @@
 /build/
 /build_*/
 /out/
+/results/
 /cmake-build*/
 /CMakeFiles/
 /CMakeCache.txt
@@ -16,6 +17,7 @@ Testing/
 ############################################
 .cmake/
 *.json
+!/benchmarks/config/article1_matrix.json
 
 ############################################
 # Visual Studio generated files

@@ -7,7 +7,7 @@ CoreApp is a C++20 low-level library and allocator benchmarking project. It expl
 | Area | What it does |
 | --- | --- |
 | [Memory library](core/memory) | Implements bump arenas, fixed-size pools, and segregated free lists alongside a system allocator baseline. |
-| [Benchmark scenarios](benchmarks/experiments/static_matrix_registry.cpp) | Defines 39 scenarios that vary allocation sizes, object lifetimes, and churn. |
+| [Benchmark scenarios](benchmarks/experiments/static_matrix_registry.cpp) | Defines 39 scenarios that vary allocation sizes, object lifetimes, and churn. The [runner configuration](benchmarks/config/article1_matrix.json) contains the same matrix. |
 | [Workload engine](benchmarks/workload) | Generates operation streams, tracks live allocations, and executes benchmark phases. |
 | [Analysis](benchmarks/analysis/README.md) | Validates benchmark outputs and produces reports, comparisons, and plots. |
 
@@ -28,10 +28,11 @@ Use a C++20 compiler and CMake 3.20 or newer. The following commands use a singl
 ```bash
 cmake -S . -B build -DBUILD_BENCHMARKS=ON -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target coreapp_benchmarks
-./build/benchmarks/coreapp_benchmarks --list
+./build/benchmarks/coreapp_benchmarks --config=benchmarks/config/article1_matrix.json --list
 
 mkdir -p results
 ./build/benchmarks/coreapp_benchmarks \
+  --config=benchmarks/config/article1_matrix.json \
   --filter='article1/*/random/fixed_small' \
   --seed=42 --warmup=3 --repetitions=5 \
   --measurements=timer,counter --format=all --out=results/fixed-small

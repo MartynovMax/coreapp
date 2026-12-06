@@ -20,6 +20,6 @@ echo [batch] Starting full matrix batch run...
 echo [batch] Working dir: %CD%
 echo.
 
-call run_benchmarks.bat --batch --config=config\article1_matrix.json --filter=article1/* --format=all --measurements=timer,counter %*
+call run_benchmarks.bat --batch --config=..\benchmarks\config\article1_matrix.json --filter=article1/* --format=all --measurements=timer,counter %*
 
 
