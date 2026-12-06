@@ -1,3 +1,42 @@
-# coreapp
+# CoreApp
 
-**coreapp** is a low-level C++ foundation library...
+CoreApp is a C++20 low-level library and allocator benchmarking project. It explores how allocation strategy and object lifetime affect latency, throughput, and memory use under controlled workloads.
+
+## What to explore
+
+| Area | What it does |
+| --- | --- |
+| [Memory library](core/memory) | Implements bump arenas, fixed-size pools, and segregated free lists alongside a system allocator baseline. |
+| [Benchmark scenarios](benchmarks/experiments/static_matrix_registry.cpp) | Defines 39 scenarios that vary allocation sizes, object lifetimes, and churn. |
+| [Workload engine](benchmarks/workload) | Generates operation streams, tracks live allocations, and executes benchmark phases. |
+| [Analysis](benchmarks/analysis/README.md) | Validates benchmark outputs and produces reports, comparisons, and plots. |
+
+The benchmark runner accepts a fixed seed, warmup count, and repetition count. It can export summary metrics as CSV and event traces as JSONL for offline analysis.
+
+## Methodology and publications
+
+For like-for-like comparisons, keep the workload, lifetime policy, seed, and environment fixed. See the [timing protocol](benchmarks/docs/timing_noise_control_protocol.md) for warmups, repetitions, and timing aggregation.
+
+- **Experimental methodology.** [Methodology for the Experimental Evaluation of Memory Allocation Strategies and Object Lifetime Models in C++ Systems](https://doi.org/10.70315/uloap.ulete.2026.0302011) describes how to generate reproducible workloads, model object lifetimes, and compare allocators across execution phases.
+- **Published results.** [Object Lifetime Models and Their Effect on Performance and Memory Fragmentation in Specialized C++ Allocators](https://www.ejsit-journal.com/index.php/ejsit/article/view/783) reports measurements for the four allocator strategies across the 39-scenario matrix.
+- **Related work.** [Formalization of Experimental Methods for Evaluating Memory Allocators](https://ijcjournal.org/InternationalJournalOfComputer/article/view/2552) covers lifecycle-aware experiment design. [Architectural Patterns of Specialized Memory Allocators in C++](https://doi.org/10.70315/uloap.ulete.2026.0302013) examines the trade-offs between latency and fragmentation.
+
+## Run a benchmark
+
+Use a C++20 compiler and CMake 3.20 or newer. The following commands use a single-config generator on macOS or Linux.
+
+```bash
+cmake -S . -B build -DBUILD_BENCHMARKS=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build --target coreapp_benchmarks
+./build/benchmarks/coreapp_benchmarks --list
+
+mkdir -p results
+./build/benchmarks/coreapp_benchmarks \
+  --filter='article1/*/random/fixed_small' \
+  --seed=42 --warmup=3 --repetitions=5 \
+  --measurements=timer,counter --format=all --out=results/fixed-small
+```
+
+This example compares the system allocator baseline, a fixed-size pool, and segregated free lists on the same workload of 32-byte allocations with randomized deallocation order. It writes `results/fixed-small.csv` and `results/fixed-small.jsonl`.
+
+For the full CLI, see the [benchmark guide](benchmarks/README.md). For report generation and plotting, see the [analysis guide](benchmarks/analysis/README.md).
