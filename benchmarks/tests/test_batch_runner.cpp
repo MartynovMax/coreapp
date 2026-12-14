@@ -110,7 +110,11 @@ TEST(BatchRunnerTest, BatchRunCreatesManifestAndSummary) {
 #else
     std::string findCmd = "find runs/article1 -name manifest.json 2>/dev/null";
 #endif
+#ifdef _WIN32
     FILE* pipe = _popen(findCmd.c_str(), "r");
+#else
+    FILE* pipe = popen(findCmd.c_str(), "r");
+#endif
     ASSERT_NE(pipe, nullptr);
     char manifestPath[512] = {};
     if (fgets(manifestPath, sizeof(manifestPath), pipe) != nullptr) {
@@ -119,7 +123,11 @@ TEST(BatchRunnerTest, BatchRunCreatesManifestAndSummary) {
             if (*p == '\n' || *p == '\r') { *p = '\0'; break; }
         }
     }
+#ifdef _WIN32
     _pclose(pipe);
+#else
+    pclose(pipe);
+#endif
 
     ASSERT_NE(manifestPath[0], '\0') << "manifest.json not found under runs/article1/";
 

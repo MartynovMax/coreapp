@@ -18,6 +18,7 @@ const char* FailureClassToString(FailureClass fc) noexcept {
         case FailureClass::RuntimeError: return "runtime_error";
         case FailureClass::IsolationViolation: return "isolation_violation";
         case FailureClass::Timeout: return "timeout";
+        case FailureClass::AllocationFailed: return "allocation_failed";
         case FailureClass::UserAbort: return "user_abort";
         default: return "unknown";
     }

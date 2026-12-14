@@ -29,7 +29,7 @@ struct RunConfig {
 
     u64 seed = 0;
     u32 warmupIterations = 3;
-    u32 measuredRepetitions = 5;
+    u32 measuredRepetitions = 30;
     u32 minRepetitions = 5;
 
     bool hasExplicitSeed        = false;

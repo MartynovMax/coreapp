@@ -34,6 +34,9 @@ public:
     virtual void RunPhases(u32 repetitionIndex) = 0;
     virtual void Teardown() noexcept = 0;
     
+    // Report workload failures even when the optional counter system is disabled.
+    virtual bool HasAllocationFailures() const noexcept { return false; }
+
     // Metadata for filtering and reporting
     virtual const char* Name() const noexcept = 0;
     virtual const char* Category() const noexcept = 0;

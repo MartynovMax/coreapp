@@ -44,8 +44,13 @@ private:
         u64 fallbackCount;   // segregated_list: times routed to fallback allocator
         bool hasFallbackTracking; // true if allocator supports fallback counting
         u64 reservedBytes;
-        f64 throughputOpsPerSec;
-        f64 throughputBytesPerSec;
+        u64 steadySamples;
+        u64 steadyIssued;
+        u64 steadyAllocated;
+        u64 steadyForcedFree;
+        f64 allocProbability;
+        f64 opsPerSecSum;
+        f64 bytesPerSecSum;
         f64 overheadRatio;          // reserved_bytes / peak_live_bytes (0 if unavailable)
         f64 overheadRatioReq;       // reserved_bytes / requested_bytes (0 if unavailable)
         bool hasPeakMetrics;
@@ -56,7 +61,7 @@ private:
     bool _hasData;
 
     static const MetricDescriptor _descriptors[];
-    static constexpr u32 _descriptorCount = 16;
+    static constexpr u32 _descriptorCount = 19;
 };
 
 } // namespace bench

@@ -18,7 +18,7 @@ Responsibility:
   with the returned diagnostics.
 
 Supported schema versions:
-  - summary.v2
+  - summary.v2, summary.v5, summary.v6
   - ts.v2
 """
 
@@ -34,7 +34,7 @@ from .models import RunMetadata, RunModel, SummaryRecord, TimeSeriesRecord
 # Supported schema versions
 # ---------------------------------------------------------------------------
 
-SUPPORTED_SUMMARY_VERSIONS: frozenset[str] = frozenset({"summary.v2"})
+SUPPORTED_SUMMARY_VERSIONS: frozenset[str] = frozenset({"summary.v2", "summary.v5", "summary.v6"})
 SUPPORTED_TIMESERIES_VERSIONS: frozenset[str] = frozenset({"ts.v2"})
 
 
@@ -114,7 +114,7 @@ def _validate_metadata(meta: RunMetadata, context: str) -> list[ValidationError]
 # SummaryRecord validation
 # ---------------------------------------------------------------------------
 
-SUPPORTED_STATUS_VALUES: frozenset[str] = frozenset({"Valid", "Invalid"})
+SUPPORTED_STATUS_VALUES: frozenset[str] = frozenset({"Valid", "Invalid", "valid", "invalid"})
 
 # Fields that are required to be non-None in a SummaryRecord.
 # Metric fields are NOT listed here — NA is allowed for all metrics.

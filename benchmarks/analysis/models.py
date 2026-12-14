@@ -10,7 +10,7 @@ Fields and types here will evolve as ingestion is implemented.
 
 Schema versions this tool targets:
   - ts.v2      (time-series JSONL)
-  - summary.v2 (aggregated CSV)
+  - summary.v2, summary.v5 and summary.v6 (aggregated CSV)
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ class RunMetadata:
 
 @dataclass
 class SummaryRecord:
-    """One row from a summary.v2 CSV file."""
+    """One row from a summary.v6 CSV file."""
 
     metadata: RunMetadata = field(default_factory=RunMetadata)
 
@@ -55,7 +55,7 @@ class SummaryRecord:
     failure_class: Optional[str] = None   # "None" | "InsufficientRepetitions" | ...
 
     # Workload / profile classification.
-    # Not part of the current summary.v2 C++ schema.  Reserved for future schema
+    # Not part of the current summary.v6 C++ schema.  Reserved for future schema
     # additions or post-ingestion enrichment.  Remain None until filled.
     workload: Optional[str] = None
     profile: Optional[str] = None
@@ -91,6 +91,9 @@ class SummaryRecord:
     reserved_bytes: Optional[int] = None
     overhead_ratio: Optional[float] = None
     overhead_ratio_req: Optional[float] = None
+    steady_alloc_probability: Optional[float] = None
+    steady_alloc_fraction: Optional[float] = None
+    steady_forced_free_count: Optional[int] = None
 
 
 @dataclass
@@ -147,7 +150,7 @@ class RunModel:
         """Unique workload labels present in summary records, sorted.
 
         Returns an empty list when no summary records carry a workload value.
-        The workload field is not part of the current summary.v2 C++ schema and
+        The workload field is not part of the current summary.v6 C++ schema and
         will remain empty until either the schema is extended or a post-ingestion
         enrichment step populates it.
         """
@@ -158,7 +161,7 @@ class RunModel:
         """Unique profile labels present in summary records, sorted.
 
         Returns an empty list when no summary records carry a profile value.
-        The profile field is not part of the current summary.v2 C++ schema and
+        The profile field is not part of the current summary.v6 C++ schema and
         will remain empty until either the schema is extended or a post-ingestion
         enrichment step populates it.
         """

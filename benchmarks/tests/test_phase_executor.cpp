@@ -369,7 +369,7 @@ TEST(PhaseExecutorTest, WithPoolAllocator) {
 
     core::MallocAllocator metaAlloc;
     SeededRNG trackerRng(1111);
-    LifetimeTracker externalTracker(params.operationCount, params.lifetimeModel, trackerRng, &metaAlloc);
+    LifetimeTracker externalTracker(params.operationCount, params.lifetimeModel, trackerRng, &allocator, &metaAlloc);
     externalTracker.Clear();
 
     ctx.externalLifetimeTracker = &externalTracker;

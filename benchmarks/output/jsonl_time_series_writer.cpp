@@ -78,10 +78,34 @@ void JsonlTimeSeriesWriter::WriteEventRecord(const Event& event) noexcept {
             fprintf(_file, "PhaseComplete\",");
             fprintf(_file, "\"duration_ns\":%llu,",
                     static_cast<unsigned long long>(event.data.phaseComplete.durationNs));
+            if (event.data.phaseComplete.phaseType == PhaseType::Steady && event.data.phaseComplete.replayDurationNs) {
+                const auto& p = event.data.phaseComplete;
+                fprintf(_file, "\"replay_duration_ns\":%llu,\"replay_failures\":%llu,",
+                        static_cast<unsigned long long>(p.replayDurationNs),
+                        static_cast<unsigned long long>(p.replayFailures));
+                if (p.rssBefore && p.rssAfter) {
+                    fprintf(_file, "\"process_rss_before_bytes\":%llu,\"process_rss_after_bytes\":%llu,",
+                            static_cast<unsigned long long>(p.rssBefore),
+                            static_cast<unsigned long long>(p.rssAfter));
+                }
+            }
             fprintf(_file, "\"alloc_count\":%llu,",
                     static_cast<unsigned long long>(event.data.phaseComplete.allocCount));
             fprintf(_file, "\"free_count\":%llu,",
                     static_cast<unsigned long long>(event.data.phaseComplete.freeCount));
+            fprintf(_file, "\"failed_alloc_count\":%llu,",
+                    static_cast<unsigned long long>(event.data.phaseComplete.failedAllocCount));
+            fprintf(_file, "\"issued_op_count\":%llu,",
+                    static_cast<unsigned long long>(event.data.phaseComplete.issuedOpCount));
+            fprintf(_file, "\"total_free_count\":%llu,",
+                    static_cast<unsigned long long>(event.data.phaseComplete.totalFreeCount));
+            fprintf(_file, "\"total_bytes_freed\":%llu,",
+                    static_cast<unsigned long long>(event.data.phaseComplete.totalBytesFreed));
+            fprintf(_file, "\"fallback_count\":%llu,",
+                    static_cast<unsigned long long>(event.data.phaseComplete.fallbackCount));
+            fprintf(_file, "\"reserved_bytes\":%llu,",
+                    static_cast<unsigned long long>(event.data.phaseComplete.reservedBytes));
+            fprintf(_file, "\"alloc_probability\":%.6f,", event.data.phaseComplete.allocProbability);
             fprintf(_file, "\"forced_free_count\":%llu,",
                     static_cast<unsigned long long>(event.data.phaseComplete.forcedFreeCount));
             fprintf(_file, "\"bytes_allocated\":%llu,",

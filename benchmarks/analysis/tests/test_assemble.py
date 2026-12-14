@@ -159,3 +159,12 @@ class TestAssembleRunFromFiles:
             with pytest.raises(ValueError, match="Validation failed"):
                 assemble_run_from_files(base, validate=True)
 
+
+
+def test_all_event_identities_are_checked():
+    summary = make_summary_record(meta=make_metadata(schema_version="summary.v6"), status="valid")
+    event = make_ts_record(meta=make_metadata(schema_version="ts.v2"), status="valid")
+    other = make_ts_record(meta=make_metadata(schema_version="ts.v2", seed=999), status="valid")
+    assert assemble_run([summary], [event]).summary == [summary]
+    with pytest.raises(ValueError, match="seed"):
+        assemble_run([summary], [event, other])

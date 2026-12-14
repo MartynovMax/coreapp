@@ -2,6 +2,7 @@
 #include "core/memory/system_allocator.hpp"
 #include "core/memory/core_allocator.hpp"
 #include <gtest/gtest.h>
+#include <cstdlib>
 
 #if CORE_HAS_THREADS
     #include <thread>
@@ -106,7 +107,38 @@ TEST(MallocAllocator, DefaultConstructor) {
     core::IAllocator& backing = allocator.GetBacking();
     core::SystemAllocator& sys = core::SystemAllocator::Instance();
 
-    EXPECT_EQ(&backing, &sys);
+    EXPECT_NE(&backing, &sys);
+    EXPECT_EQ(&core::GetSystemAllocator(), &sys);
+}
+
+TEST(MallocAllocator, DefaultHeapIsCompatibleWithCrtFree) {
+    // A direct OS mapping cannot be released with free.
+    auto& allocator = core::GetDefaultAllocator();
+    void* ptr = allocator.Allocate({.size = 32, .alignment = 8});
+    ASSERT_NE(ptr, nullptr);
+    std::free(ptr);
+}
+
+TEST(MallocAllocator, ZeroInitializationAndAlignment) {
+    core::MallocAllocator allocator;
+    for (auto alignment : {0u, 8u, 16u, 64u, 4096u, 8192u}) {
+        core::AllocationRequest request{.size = 37, .alignment = alignment,
+                                        .flags = core::AllocationFlags::ZeroInitialize};
+        auto* ptr = static_cast<unsigned char*>(allocator.Allocate(request));
+        ASSERT_NE(ptr, nullptr);
+        EXPECT_TRUE(core::IsAlignedPtr(ptr, alignment ? alignment : CORE_DEFAULT_ALIGNMENT));
+        for (core::memory_size i = 0; i < request.size; ++i) {
+            EXPECT_EQ(ptr[i], 0u);
+            ptr[i] = 1;
+        }
+        allocator.Deallocate({ptr, request.size, alignment});
+    }
+}
+
+TEST(MallocAllocator, RejectsEmptyAndInvalidRequests) {
+    core::MallocAllocator allocator;
+    EXPECT_EQ(allocator.Allocate({.size = 0}), nullptr);
+    EXPECT_EQ(allocator.Allocate({.size = 32, .alignment = 3}), nullptr);
 }
 
 TEST(MallocAllocator, CustomBacking) {

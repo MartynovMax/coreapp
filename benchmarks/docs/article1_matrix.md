@@ -116,9 +116,58 @@ The [runner configuration](../config/article1_matrix.json) contains all 39 scena
 
 | Allocator | Implementation | Notes |
 |---|---|---|
-| `malloc` | `core::MallocAllocator` (wraps `SystemAllocator`) | Chosen as sole baseline; `SystemAllocator` not included (would duplicate baseline) |
+| `malloc` | `core::MallocAllocator` | Uses the C runtime heap for ordinary alignment |
 | `monotonic_arena` | `core::BumpArena` via `ArenaAllocatorAdapter` | Bulk-reclaim semantics only; `Arena::Reset()` at BulkReclaim phase |
-| `pool_allocator` | `core::PoolAllocator` | block_size = 32 (= fixed_small sizeMax); block_count = 1512 |
+| `pool_allocator` | `core::PoolAllocator` | 32-byte blocks. Long-lived objects need 101,000 slots. Other profiles use max_live_objects + 512. |
 | `segregated_list` | `core::SegregatedListAllocator` | Size classes: 16/32/64/128/256/512 bytes, 2048 blocks each; fallback = malloc |
 | `freelist_allocator` | **Not implemented** | Replaced by `segregated_list` in this matrix |
 
+## Reading the measurements
+
+The runner performs one warmup phase per requested iteration. Each measured
+repetition then runs RampUp, Steady and BulkReclaim. The CSV columns
+`ops_per_sec_mean` and `throughput_bytes_per_sec_mean` are arithmetic means
+of the per-repetition Steady rates only. Without Steady samples these columns
+are empty. The event log records allocation failures for each phase.
+
+Long-lived pool scenarios retain the RampUp objects throughout Steady.
+Automatic capacity covers both phases and at least one warmup batch.
+An explicit `pool_block_count` overrides this default. Any allocation failure
+invalidates the matrix scenario, even without the counter system enabled.
+Check the exit code and the final CSV status before comparing rates.
+
+### Comparison groups
+
+Compare allocators within a lifetime and workload pair. FIFO, LIFO and random
+can also be compared at fixed workload settings. Treat `long_lived` as a
+separate retain-until-reclaim experiment. Its allocation-only Steady phase
+and growing live set confound a comparison against the churn models. Steady
+timings exclude BulkReclaim.
+
+Compare `ideal_fit_32` against `segregated_list/random/fixed_small`. Both
+use the same request sequence and 2048 blocks in the 32-byte class. The
+specialized configuration uses only that class.
+
+### Workload and footprint checks
+
+The original heavy_churn generator is preserved for comparisons. When the
+live count is between zero and 200, it chooses allocation with probability
+0.9. At 200 it must free an object. With seed 42 the resulting 200,000
+Steady operations comprise 99,999 allocations and 100,001 frees, including
+88,843 forced frees per repetition. Report the realized share separately.
+The probability does not measure address reuse.
+
+For segregated lists, the footprint estimate adds the peak simultaneous
+requested bytes served by fallback to the preallocated class capacities.
+The peak includes objects retained from RampUp. Only fallback calls made
+during Steady count towards fallback_count. This estimate omits allocator
+headers, rounding inside the fallback heap, and process-level memory.
+The benchmark measures the fallback path with byte accounting enabled.
+
+### Historical data
+
+The April 2026 archive used the highest rate across all phases, including
+warmup, in the mean columns. The archived long-lived pool ran out of slots
+after 512 successful Steady allocations per repetition. Exclude this row from
+comparisons of successful operations. The old Windows malloc baseline used
+VirtualAlloc. Repeat the matrix on comparable hardware with the current runner.

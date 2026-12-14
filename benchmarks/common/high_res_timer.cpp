@@ -30,7 +30,9 @@ u64 HighResTimer::Now() const noexcept {
     QueryPerformanceCounter(&counter);
     // Convert to nanoseconds
     u64 ticks = static_cast<u64>(counter.QuadPart);
-    return (ticks * 1000000000ull) / _frequency;
+    // Split whole seconds first to avoid overflowing on long uptimes.
+    return (ticks / _frequency) * 1000000000ull +
+           (ticks % _frequency) * 1000000000ull / _frequency;
 #elif CORE_PLATFORM_LINUX || CORE_PLATFORM_MACOS
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);

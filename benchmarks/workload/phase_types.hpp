@@ -10,6 +10,7 @@ enum class PhaseType {
     BulkReclaim,
     Evolution,
     Custom,
+    Warmup,
 };
 
 } // namespace core::bench

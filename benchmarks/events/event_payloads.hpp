@@ -39,10 +39,15 @@ struct PhaseCompletePayload {
     u64 startTimestamp;
     u64 endTimestamp;
     u64 durationNs;
+    u64 replayDurationNs;
+    u64 replayFailures;
+    u64 rssBefore;
+    u64 rssAfter;
     u64 allocCount;
     u64 freeCount;
     u64 totalOperations;
-    u64 issuedOpCount; 
+    u64 issuedOpCount;
+    f32 allocProbability;
     u64 forcedAllocCount;
     u64 noopFreeCount;
     u64 forcedFreeCount;

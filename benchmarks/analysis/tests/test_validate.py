@@ -156,3 +156,12 @@ class TestValidateRun:
 
 
 
+
+
+@pytest.mark.parametrize("version", ["summary.v5", "summary.v6"])
+@pytest.mark.parametrize("status", ["valid", "invalid"])
+def test_native_runner_records(version, status):
+    summary = make_summary_record(meta=make_metadata(schema_version=version), status=status)
+    event = make_ts_record(meta=make_metadata(schema_version="ts.v2"), status=status)
+    assert not validate_summary_record(summary)
+    assert not validate_timeseries_record(event)

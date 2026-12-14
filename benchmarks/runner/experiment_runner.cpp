@@ -3,28 +3,57 @@
 #include "../measurement/measurement_system.hpp"
 #include "../measurement/metric_collector.hpp"
 #include "../common/string_utils.hpp"
-#include "../common/high_res_timer.hpp"
 #include "../output/output_manager.hpp"
 #include "../output/output_config.hpp"
 #include "../output/run_metadata.hpp"
 #include "../system/environment_metadata.hpp"
 #include <stdio.h>
+#include <chrono>
+#include <string>
+#include <vector>
 
 namespace core {
 namespace bench {
 
 namespace {
 
-// Generate unique run identifier (timestamp-based, for file/run correlation)
-void GenerateRunId(char* buffer, size_t bufferSize, u64 seed) noexcept {
-    HighResTimer timer;
-    u64 timestampNs = timer.Now();
-    // Convert nanoseconds to seconds for readability
-    u64 timestampSec = timestampNs / 1000000000ull;
-    snprintf(buffer, bufferSize, "run_%llu_seed%llu",
-             static_cast<unsigned long long>(timestampSec),
-             static_cast<unsigned long long>(seed));
-}
+// The final status is known only after the last repetition. Keep names
+// owned here because event producers may use temporary strings. Flush
+// outside the timed phases so disk I/O cannot affect the measurements.
+class ScenarioEvents final : public IEventSink {
+    struct Record {
+        Event event;
+        std::string phase;
+        std::string experiment;
+    };
+    std::vector<Record> records;
+    std::string scenario;
+public:
+    void Prepare(const char* name, const ExperimentParams& params) {
+        scenario = name ? name : "";
+        // Three events per phase and up to 19 ticks for short custom runs.
+        records.reserve(3ull * params.warmupIterations + 28ull * params.measuredRepetitions);
+    }
+
+    void OnEvent(const Event& event) noexcept override {
+        if (event.experimentName && scenario == event.experimentName) {
+            records.push_back({event, event.phaseName ? event.phaseName : "", {}});
+            return;
+        }
+        records.push_back({event, event.phaseName ? event.phaseName : "",
+                          event.experimentName ? event.experimentName : ""});
+    }
+
+    void Flush(OutputManager& output) noexcept {
+        for (auto& record : records) {
+            record.event.phaseName = record.phase.empty() ? nullptr : record.phase.c_str();
+            record.event.experimentName = record.experiment.empty()
+                ? (record.event.experimentName ? scenario.c_str() : nullptr)
+                : record.experiment.c_str();
+            output.OnEvent(record.event);
+        }
+    }
+};
 
 // Build stable deterministic scenario identifier.
 // Format: "<scenario_name>|seed=<effective_seed>|reps=<measured_repetitions>"
@@ -131,6 +160,7 @@ ExitCode ExperimentRunner::Run(const RunConfig& config) noexcept {
 
     // Setup OutputManager if structured outputs enabled
     OutputManager* outputManager = nullptr;
+    RunMetadata runMetadata{};
 
     if (config.enableTimeSeriesOutput || config.enableSummaryOutput) {
         if (config.outputPath == nullptr) {
@@ -138,8 +168,15 @@ ExitCode ExperimentRunner::Run(const RunConfig& config) noexcept {
                 printf("[ExperimentRunner] Structured output requested but no --out path\n");
             }
         } else {
-            // runId is timestamp-based (for file correlation); scenarioId is set per-experiment
-            GenerateRunId(runIdBuffer, sizeof(runIdBuffer), config.seed);
+            runMetadata.startTimestampNs = static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count());
+            snprintf(runIdBuffer, sizeof(runIdBuffer), "run_%llu",
+                     static_cast<unsigned long long>(runMetadata.startTimestampNs));
+            runMetadata.runId = runIdBuffer;
+            runMetadata.filter = config.filter;
+            runMetadata.commandLine = config.commandLine;
+            runMetadata.configPath = config.scenarioConfigPath ? config.scenarioConfigPath : "";
+            CollectEnvironmentMetadata(runMetadata);
 
             OutputConfig outputConfig;
             outputConfig.enableTextOutput = config.enableTextOutput;
@@ -150,26 +187,7 @@ ExitCode ExperimentRunner::Run(const RunConfig& config) noexcept {
 
             outputManager = new OutputManager(outputConfig);
 
-            HighResTimer timer;
-            RunMetadata metadata;
-            metadata.runId = runIdBuffer;
-            metadata.scenarioId = nullptr;       // set per-experiment below
-            metadata.experimentName = nullptr;   // set per-experiment by SetMetadata
-            metadata.experimentCategory = nullptr;
-            metadata.allocatorName = nullptr;
-            metadata.seed = 0;                   // set per-experiment by SetMetadata
-            metadata.warmupIterations = config.warmupIterations;
-            metadata.measuredRepetitions = config.measuredRepetitions;
-            metadata.filter = config.filter;
-            metadata.startTimestampNs = timer.Now();
-
-            // Manifest fields (Task 8)
-            metadata.commandLine = config.commandLine;
-            metadata.configPath = config.scenarioConfigPath ? config.scenarioConfigPath : "";
-
-            CollectEnvironmentMetadata(metadata);
-
-            if (!outputManager->Initialize(metadata)) {
+            if (!outputManager->Initialize(runMetadata)) {
                 if (config.verbose) {
                     printf("[ExperimentRunner] Failed to initialize OutputManager\n");
                 }
@@ -197,7 +215,7 @@ ExitCode ExperimentRunner::Run(const RunConfig& config) noexcept {
         // --- Three-level priority resolution ---
         // 1. explicit CLI flag  → config.hasExplicitSeed / hasExplicitRepetitions / hasExplicitWarmup
         // 2. per-scenario value → desc->scenarioSeed / scenarioRepetitions / scenarioWarmup (non-zero)
-        // 3. built-in default   → config.seed=0, config.measuredRepetitions=5, config.warmupIterations=3
+        // 3. built-in default   → config.seed=0, config.measuredRepetitions=30, config.warmupIterations=3
         params.seed = config.hasExplicitSeed
             ? config.seed
             : (desc->scenarioSeed != 0 ? desc->scenarioSeed : config.seed);
@@ -229,9 +247,10 @@ ExitCode ExperimentRunner::Run(const RunConfig& config) noexcept {
             experiment->AttachEventSink(_eventSink);
         }
 
-        // Attach OutputManager if enabled
-        if (outputManager != nullptr) {
-            experiment->AttachEventSink(outputManager);
+        ScenarioEvents events;
+        if (outputManager && config.enableTimeSeriesOutput) {
+            events.Prepare(desc->name, params);
+            experiment->AttachEventSink(&events);
         }
 
         // Attach measurement systems as event sinks
@@ -286,8 +305,7 @@ ExitCode ExperimentRunner::Run(const RunConfig& config) noexcept {
 
         // Update metadata with status before finalization
         if (outputManager != nullptr) {
-            RunMetadata updatedMetadata;
-            updatedMetadata.runId = runIdBuffer;
+            RunMetadata updatedMetadata = runMetadata;
             updatedMetadata.scenarioId = scenarioIdBuffer;
             updatedMetadata.paramsHash = desc->paramsHash;
             updatedMetadata.experimentName = desc->name;
@@ -299,10 +317,9 @@ ExitCode ExperimentRunner::Run(const RunConfig& config) noexcept {
             updatedMetadata.filter = config.filter;
             updatedMetadata.status = _currentRunStatus;
             updatedMetadata.failureClass = _currentFailureClass;
-            updatedMetadata.commandLine = config.commandLine;
-            updatedMetadata.configPath = config.scenarioConfigPath ? config.scenarioConfigPath : "";
-            CollectEnvironmentMetadata(updatedMetadata);
             outputManager->SetMetadata(updatedMetadata);
+            events.Flush(*outputManager);
+            outputManager->Finalize(*_metricCollector);
         }
 
         if (result) {
@@ -314,12 +331,7 @@ ExitCode ExperimentRunner::Run(const RunConfig& config) noexcept {
         delete experiment;
     }
 
-    if (outputManager != nullptr) {
-        if (_metricCollector != nullptr) {
-            outputManager->Finalize(*_metricCollector);
-        }
-        delete outputManager;
-    }
+    delete outputManager;
 
     if (failureCount == 0) {
         return kSuccess;
@@ -364,6 +376,11 @@ bool ExperimentRunner::RunExperiment(IExperiment* experiment, const ExperimentPa
             success = false;
         }
 
+        if (success && experiment->HasAllocationFailures()) {
+            _currentRunStatus = RunStatus::Invalid;
+            _currentFailureClass = FailureClass::AllocationFailed;
+            success = false;
+        }
         experiment->Teardown();
 
     } catch (...) {

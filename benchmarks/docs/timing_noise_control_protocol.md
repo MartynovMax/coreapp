@@ -53,7 +53,7 @@ This protocol defines the standard timing measurement methodology for all benchm
 
 ### 4.1 Requirements
 
-- **Minimum:** 5 measured repetitions (default), configurable via `--repetitions=<N>`
+- **Default:** 30 measured repetitions. The default minimum is 5. Use `--repetitions=<N>` and `--min-repetitions=<N>` to configure them.
 - **Validation:** if fewer than minimum completed → run status = `invalid`, failure class = `insufficient_repetitions`
 
 ### 4.2 Rationale
@@ -78,7 +78,7 @@ Every timing output **MUST** report:
 
 2. **P95** (`timer.repetition_p95_ns`)
    - 95th percentile: value at index `⌈0.95 × N⌉` in sorted array
-   - Characterizes tail behavior (worst-case)
+   - Summarizes the upper tail of repetition durations. At 30 repetitions it is the 29th sorted sample.
 
 ### 5.2 Recommended Aggregates
 
@@ -167,6 +167,15 @@ Benchmark loop iteration count must not be computable at compile time.
 ---
 
 ## 7. Isolation Rules
+
+### Article 1 timing scopes
+
+The allocator replay prepares requests, free targets and pointer storage before
+timing. Its timed loop calls the allocator, reads and writes one byte per
+successful allocation and updates preallocated pointer slots. A separate
+instrumented pass measures the whole Steady phase and collects workload
+counters. Both passes use the same operation and lifetime seeds. RampUp,
+BulkReclaim and RSS sampling are outside replay timing.
 
 ### 7.1 Goal
 

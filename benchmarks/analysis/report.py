@@ -196,7 +196,7 @@ def _report_overview(run: RunModel) -> str:
 # Ordered column definitions: (header, record_attr, formatter)
 _SUMMARY_COLUMNS: list[tuple[str, str, object]] = [
     # Identity
-    ("repetition",   None,                       None),   # synthetic: row index
+    ("scenario",     None,                       None),
     ("status",       "status",                   _fmt_str),
     ("failure",      "failure_class",             _fmt_str),
     ("warmup",       "warmup_iterations",         _fmt_int),
@@ -218,18 +218,24 @@ _SUMMARY_COLUMNS: list[tuple[str, str, object]] = [
     ("final_count",  "final_live_count",          _fmt_int),
     ("final_bytes",  "final_live_bytes",          _fmt_bytes),
     # Derived
+    ("alloc_prob",   "steady_alloc_probability",  lambda v: _fmt_float(v, 3) if v is not None else _NA),
+    ("alloc_share",  "steady_alloc_fraction",     lambda v: _fmt_float(v, 6) if v is not None else _NA),
+    ("forced_free",  "steady_forced_free_count",  _fmt_int),
+    ("failed",       "failed_alloc_count",        _fmt_int),
+    ("fallback",     "fallback_count",            _fmt_int),
+    ("footprint",    "reserved_bytes",            _fmt_bytes),
+    ("overhead",     "overhead_ratio",            lambda v: _fmt_float(v, 4) if v is not None else _NA),
     ("ops/sec",      "ops_per_sec_mean",          lambda v: _fmt_float(v, 0) if v is not None else _NA),
     ("throughput",   "throughput_bytes_per_sec_mean", lambda v: _fmt_bytes(int(v)) if v is not None else _NA),
 ]
 
 
-def _format_record_row(index: int, record: SummaryRecord) -> list[str]:
+def _format_record_row(record: SummaryRecord) -> list[str]:
     """Convert one SummaryRecord into a list of cell strings."""
     cells: list[str] = []
     for header, attr, fmt in _SUMMARY_COLUMNS:
         if attr is None:
-            # synthetic "repetition" column
-            cells.append(str(index + 1))
+            cells.append(record.metadata.experiment_name)
         else:
             raw = getattr(record, attr, None)
             cells.append(fmt(raw))  # type: ignore[operator]
@@ -240,8 +246,7 @@ def report_summary_table(run: RunModel) -> str:
     """
     Render a compact Markdown table of summary metrics for the given run.
 
-    Rows are ordered by their position in run.summary (ingestion order,
-    which matches repetition order from the C++ runner).  NA values are
+    Rows follow scenario order in the CSV. NA values are
     displayed as the literal string "NA".
 
     Args:
@@ -254,7 +259,7 @@ def report_summary_table(run: RunModel) -> str:
         return "## Summary Metrics\n\n_No summary data available._"
 
     headers = [col[0] for col in _SUMMARY_COLUMNS]
-    rows = [_format_record_row(i, r) for i, r in enumerate(run.summary)]
+    rows = [_format_record_row(r) for r in run.summary]
 
     return "## Summary Metrics\n\n" + _render_multi_col_table(headers, rows)
 

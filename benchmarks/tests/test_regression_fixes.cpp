@@ -293,7 +293,7 @@ TEST(RegressionFixes, CustomBucketsFallbackOnZeroWeightSum) {
 // REGRESSION: OperationStream::Next() past end safe in release
 // ===========================================================================
 
-TEST(RegressionFixes, NextPastEndReturnsNoop) {
+TEST(RegressionFixes, NextPastEndRespectsAssertionMode) {
     WorkloadParams params;
     params.seed = 42;
     params.operationCount = 5;
@@ -308,10 +308,14 @@ TEST(RegressionFixes, NextPastEndReturnsNoop) {
     
     EXPECT_FALSE(stream.HasNext());
     
+#if CORE_ASSERT_ENABLED
+    EXPECT_DEATH_IF_SUPPORTED((void)stream.Next(0), ".*");
+#else
     Operation pastEnd = stream.Next(0);
     EXPECT_EQ(pastEnd.type, OpType::Free);
     EXPECT_EQ(pastEnd.reason, OpReason::NoopFreeEmptyLive);
     EXPECT_EQ(pastEnd.size, 0u);
+#endif
 }
 
 // ===========================================================================

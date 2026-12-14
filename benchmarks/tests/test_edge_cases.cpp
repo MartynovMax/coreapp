@@ -303,7 +303,8 @@ TEST(EdgeCases, LifetimeTracker_BoundedModelForcedFree) {
     ASSERT_TRUE(result.forcedFree);  // Should have freed oldest
     
     // Cleanup
-    alloc->Deallocate({ptr, 64, 8, 0});
+    tracker.FreeAll();
+    EXPECT_EQ(tracker.GetLiveCount(), 0u);
 }
 
 // =============================================================================

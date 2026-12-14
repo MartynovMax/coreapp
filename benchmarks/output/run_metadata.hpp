@@ -23,7 +23,8 @@ enum class FailureClass : u8 {
     RuntimeError,
     IsolationViolation,
     Timeout,
-    UserAbort
+    UserAbort,
+    AllocationFailed
 };
 
 // String conversion functions

@@ -406,6 +406,7 @@ void PhaseExecutor::Execute() {
         evt.data.phaseComplete.freeCount = _stats.freeCount;
         evt.data.phaseComplete.totalOperations = _stats.issuedOpCount;
         evt.data.phaseComplete.issuedOpCount = _stats.issuedOpCount;
+        evt.data.phaseComplete.allocProbability = _desc.params.allocFreeRatio;
         evt.data.phaseComplete.forcedAllocCount = _stats.forcedAllocCount;
         evt.data.phaseComplete.noopFreeCount = _stats.noopFreeCount;
         evt.data.phaseComplete.forcedFreeCount = _stats.forcedFreeCount;
@@ -468,8 +469,9 @@ void PhaseExecutor::ExecuteOperationAlloc(const Operation& op, u64 opIndex) cons
         return;
     }
 
-    *static_cast<u8*>(ptr) = 0xFF;
-    volatile u8 dummy = *static_cast<u8*>(ptr);
+    auto* byte = static_cast<volatile u8*>(ptr);
+    *byte = 0xFF;
+    const u8 dummy = *byte;
     DoNotOptimize(dummy);
 
     if (_needsTracker && (!_tracker || !_tracker->isValid())) {

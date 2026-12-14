@@ -15,13 +15,13 @@ Assembly contract:
     before calling assemble_run().
   - At least one of summary_records or timeseries_records must be non-empty;
     assemble_run() raises ValueError otherwise.
-  - When both streams are non-empty, the identity fields of the first record
-    in each stream are compared (run_id, experiment_name, experiment_category,
+  - When both streams are non-empty, each event is matched to a summary
+    using its identity fields (run_id, experiment_name, experiment_category,
     allocator, seed).  A mismatch raises ValueError so that files from
     different runs are never silently combined into one RunModel.
   - Run-level metadata is extracted from the first available record in
-    priority order: summary first, then timeseries.  All records within a
-    stream are expected to share identical metadata (enforced by validate.py).
+    priority order: summary first, then timeseries. Each scenario retains
+    its own metadata on its records.
   - Explicit metadata may be supplied by the caller to override extraction
     (useful in tests or when only partial data is available).
 
@@ -53,8 +53,7 @@ def _extract_metadata(
     Extract run-level RunMetadata from the first available record.
 
     Priority: first summary record, then first timeseries record.
-    All records within a stream must share the same metadata values
-    (this invariant is checked by validate_run, not here).
+    Scenario metadata is retained on each record.
 
     Returns a default-constructed RunMetadata if no records are provided.
     """
@@ -86,8 +85,7 @@ def _check_stream_consistency(
     timeseries_records: list[TimeSeriesRecord],
 ) -> None:
     """
-    Verify that the first summary record and the first timeseries record
-    share the same run identity metadata.
+    Match each event to the corresponding scenario summary.
 
     Called only when both streams are non-empty.  Raises ValueError with
     a detailed diff if any identity field disagrees.
@@ -99,25 +97,23 @@ def _check_stream_consistency(
     Raises:
         ValueError: If any identity field differs between the two streams.
     """
-    s_meta = summary_records[0].metadata
-    t_meta = timeseries_records[0].metadata
+    def identity(meta: RunMetadata) -> tuple:
+        return tuple(getattr(meta, field) for field in _IDENTITY_FIELDS)
 
-    mismatches: list[str] = []
-    for field_name in _IDENTITY_FIELDS:
-        s_val = getattr(s_meta, field_name)
-        t_val = getattr(t_meta, field_name)
-        if s_val != t_val:
-            mismatches.append(
-                f"  {field_name}: summary={s_val!r} vs timeseries={t_val!r}"
+    summaries = {identity(r.metadata): r for r in summary_records}
+    for index, event in enumerate(timeseries_records):
+        key = identity(event.metadata)
+        if key not in summaries:
+            raise ValueError(
+                f"Timeseries record {index} does not belong to the same run. "
+                f"Mismatched identity fields: {dict(zip(_IDENTITY_FIELDS, key))}"
             )
-
-    if mismatches:
-        raise ValueError(
-            "Cannot assemble RunModel: summary and timeseries streams do not "
-            "belong to the same run.\n"
-            "Mismatched identity fields:\n"
-            + "\n".join(mismatches)
-        )
+        summary = summaries[key]
+        if summary.metadata.schema_version == "summary.v6":
+            if (summary.metadata.run_timestamp_utc, summary.status, summary.failure_class) != (
+                event.metadata.run_timestamp_utc, event.status, event.failure_class
+            ):
+                raise ValueError(f"Timeseries record {index} differs in timestamp or run status")
 
 
 # ---------------------------------------------------------------------------
@@ -137,8 +133,8 @@ def assemble_run(
     load_timeseries) and, optionally, validating them (via validate_run)
     before calling this function.
 
-    When both streams are non-empty, the identity metadata of the first
-    record in each stream is compared.  A mismatch raises ValueError so
+    When both streams are non-empty, every event is matched to its
+    scenario summary. A mismatch raises ValueError so
     that files from different runs are never silently combined.
 
     Args:
@@ -190,7 +186,7 @@ def assemble_run_from_files(
     Load, optionally validate, and assemble a RunModel from output files.
 
     Expects files produced by the C++ benchmark runner:
-      ``<base_path>.csv``   — summary output (schema ``summary.v2``)
+      ``<base_path>.csv``   — summary output (schema ``summary.v2, summary.v5 or summary.v6``)
       ``<base_path>.jsonl`` — time-series output (schema ``ts.v2``)
 
     Either file may be absent unless require_summary / require_timeseries

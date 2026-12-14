@@ -60,6 +60,7 @@ private:
     void* _resetUserData = nullptr;
 
     u32 _warmupIterations = 0;
+    u32 _warmupIndex = 0;
     
     // Pre-allocated shared tracker (protocol requirement: isolation)
     LifetimeTracker* _sharedTracker = nullptr;

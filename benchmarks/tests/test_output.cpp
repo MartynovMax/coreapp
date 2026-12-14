@@ -419,7 +419,7 @@ TEST(OutputTest, CsvSummaryIncludesEnvironmentMetadata) {
     fclose(f);
 
     // Check schema version in data row
-    EXPECT_TRUE(strncmp(dataRow, "summary.v5,", 11) == 0);
+    EXPECT_TRUE(strncmp(dataRow, "summary.v6,", 11) == 0);
 
     // Check header contains environment metadata columns
     EXPECT_NE(strstr(header, "run_timestamp_utc"), nullptr);
@@ -475,8 +475,8 @@ TEST(OutputTest, MetadataPresentWithNAMetrics) {
     fclose(f);
 
     // Verify schema version, status, failure_class, run_id, scenario_id, experiment_name, category, allocator
-    // Format: summary.v5,"valid","none","test_na","","test","","alloc", (quoted fields via WriteCsvQuotedField)
-    EXPECT_TRUE(strncmp(dataRow, "summary.v5,\"valid\",\"none\",\"test_na\",\"\",\"test\",\"\",\"alloc\",", 57) == 0);
+    // Format: summary.v6,"valid","none","test_na","","test","","alloc", (quoted fields via WriteCsvQuotedField)
+    EXPECT_TRUE(strncmp(dataRow, "summary.v6,\"valid\",\"none\",\"test_na\",\"\",\"test\",\"\",\"alloc\",", 57) == 0);
 
     // Verify environment fields are populated (not empty)
     // Count commas to ensure all fields are present

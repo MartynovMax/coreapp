@@ -4,8 +4,11 @@
 // =============================================================================
 
 #include "alloc_bench_experiment.hpp"
+#include "external_allocator.hpp"
 
 #include <new>
+#include <stdexcept>
+#include "allocator_replay.hpp"
 
 #include "../common/allocator_capabilities.hpp"
 #include "../runner/experiment_params.hpp"
@@ -28,7 +31,20 @@ namespace {
 class BusBroadcastSink final : public IEventSink {
 public:
     explicit BusBroadcastSink(EventBus& bus) noexcept : _bus(bus) {}
-    void OnEvent(const Event& event) noexcept override { _bus.Emit(event); }
+    AllocatorReplay::Sample replay{};
+    void OnEvent(const Event& event) noexcept override {
+        if (event.type == EventType::PhaseComplete && event.data.phaseComplete.phaseType == PhaseType::Steady) {
+            auto enriched = event;
+            auto& phase = enriched.data.phaseComplete;
+            phase.replayDurationNs = replay.durationNs;
+            phase.rssBefore = replay.rssBefore;
+            phase.rssAfter = replay.rssAfter;
+            phase.replayFailures = replay.failures;
+            _bus.Emit(enriched);
+        } else {
+            _bus.Emit(event);
+        }
+    }
 private:
     EventBus& _bus;
 };
@@ -53,7 +69,7 @@ void NoOpOperation(PhaseContext& /*ctx*/, const Operation& /*op*/) noexcept {
 }
 
 // Execute one phase of the experiment
-void RunPhaseOnce(
+u64 RunPhaseOnce(
     IAllocator*             allocator,
     IEventSink*             eventSink,
     const char*             phaseName,
@@ -100,6 +116,7 @@ void RunPhaseOnce(
 
     PhaseExecutor exec(desc, ctx, eventSink);
     exec.Execute();
+    return exec.GetStats().failedAllocCount;
 }
 
 // Compute arena backing capacity for MonotonicArena scenarios.
@@ -158,6 +175,7 @@ const char* AllocBenchExperiment::Description() const noexcept {
 
 const char* AllocBenchExperiment::AllocatorName() const noexcept {
     switch (_config.allocatorType) {
+        case AllocatorType::External:       return "external";
         case AllocatorType::Malloc:         return "malloc";
         case AllocatorType::MonotonicArena: return "monotonic_arena";
         case AllocatorType::Pool:           return "pool_allocator";
@@ -168,6 +186,12 @@ const char* AllocBenchExperiment::AllocatorName() const noexcept {
 
 u64 AllocBenchExperiment::QueryFootprint() const noexcept {
     switch (_config.allocatorType) {
+        case AllocatorType::External:
+#ifdef COREAPP_HAS_EXTERNAL_ALLOCATOR
+            return _allocator ? static_cast<const ExternalAllocator*>(_allocator)->ReservedBytes() : 0;
+#else
+            return 0;
+#endif
         case AllocatorType::Malloc:
             return 0; // malloc has no capacity introspection
         case AllocatorType::MonotonicArena:
@@ -180,7 +204,7 @@ u64 AllocBenchExperiment::QueryFootprint() const noexcept {
             for (u32 i = 0; i < _segregated->SizeClassCount(); ++i) {
                 total += static_cast<u64>(_segregated->ClassCapacityBytes(i));
             }
-            return total;
+            return total + _fallbackMeter.peak;
         }
     }
     return 0;
@@ -203,11 +227,17 @@ u64 AllocBenchExperiment::FallbackCountQueryCallback(void* userData) noexcept {
 
 // Setup / Teardown helpers ---------------------------------------------------
 
-void AllocBenchExperiment::SetupAllocator() noexcept {
+void AllocBenchExperiment::SetupAllocator() {
     IAllocator& bk = core::GetDefaultAllocator();
 
     switch (_config.allocatorType) {
 
+        case AllocatorType::External:
+#ifdef COREAPP_HAS_EXTERNAL_ALLOCATOR
+            _allocator = CreateExternalAllocator(_config).release();
+#endif
+            if (!_allocator) throw std::runtime_error("Could not create external allocator");
+            break;
         case AllocatorType::Malloc:
             _allocator = &core::GetDefaultAllocator();
             break;
@@ -222,14 +252,25 @@ void AllocBenchExperiment::SetupAllocator() noexcept {
 
         case AllocatorType::Pool: {
             const u32 blockSize  = _config.poolBlockSize  ? _config.poolBlockSize  : _config.sizeMax;
-            const u32 blockCount = _config.poolBlockCount ? _config.poolBlockCount : _config.maxLiveObjects + 512;
-            _pool      = new core::PoolAllocator(blockSize, blockCount, bk);
+            const u64 blockCount = _config.PoolCapacity();
+            const auto stride = core::detail::ComputeBlockSize(blockSize, CORE_DEFAULT_ALIGNMENT);
+            if (!stride || !blockCount || blockCount > static_cast<memory_size>(-1) / stride) {
+                FATAL("Pool size exceeds the supported range");
+            }
+            _pool      = new core::PoolAllocator(blockSize, static_cast<memory_size>(blockCount), bk);
             _allocator = _pool;
             break;
         }
 
         case AllocatorType::SegregatedList:
-            _segregated = new core::SegregatedListAllocator(kSegSizeClasses, kSegClassCount, bk, bk);
+            _fallbackMeter.backing = &bk;
+            // Same 32-byte class capacity as the multi-class control.
+            if (_config.workload == WorkloadProfile::IdealFit32) {
+                static constexpr core::SizeClassConfig single[] = {{32, 2048}};
+                _segregated = new core::SegregatedListAllocator(single, 1, bk, _fallbackMeter);
+            } else {
+                _segregated = new core::SegregatedListAllocator(kSegSizeClasses, kSegClassCount, bk, _fallbackMeter);
+            }
             _allocator  = _segregated;
             break;
     }
@@ -239,6 +280,7 @@ void AllocBenchExperiment::SetupAllocator() noexcept {
 
 void AllocBenchExperiment::TeardownAllocator() noexcept {
     // Destroy in reverse construction order; each owns its backing buffer.
+    if (_config.allocatorType == AllocatorType::External) delete _allocator;
     delete _segregated;  _segregated  = nullptr;
     delete _pool;        _pool        = nullptr;
     delete _arenaAdapter; _arenaAdapter = nullptr;
@@ -246,19 +288,35 @@ void AllocBenchExperiment::TeardownAllocator() noexcept {
     _allocator = nullptr;
 }
 
+void AllocBenchExperiment::ResetAllocator() noexcept {
+    if (_arena) _arena->Reset();
+#ifdef COREAPP_HAS_EXTERNAL_ALLOCATOR
+    if (_config.allocatorType == AllocatorType::External && ExternalAllocatorUsesReset())
+        static_cast<ExternalAllocator*>(_allocator)->Reset();
+#endif
+}
+
+bool AllocBenchExperiment::UsesReset() const noexcept {
+#ifdef COREAPP_HAS_EXTERNAL_ALLOCATOR
+    if (_config.allocatorType == AllocatorType::External) return ExternalAllocatorUsesReset();
+#endif
+    return IsResetOnly(_config.allocatorType);
+}
+
 // Lifecycle ------------------------------------------------------------------
 
 void AllocBenchExperiment::Setup(const ExperimentParams& params) {
     _seed             = params.seed;
     _rng              = SeededRNG(_seed);
-    _trackerRng       = SeededRNG(_seed + 100);
-    _warmupIterations = params.warmupIterations;
+    _trackerRng       = SeededRNG(_seed + 101);
+    _warmupIndex = 0;
+    _failedAllocations = 0;
 
     SetupAllocator();
 
     const bool isResetOnlyOrLongLived =
         (_config.lifetime == LifetimeModel::LongLived) ||
-        IsResetOnly(_config.allocatorType);
+        UsesReset();
     const u64 _totalAllocCapacity = (u64)_config.maxLiveObjects + _config.operationCount + 512;
     const u32 trackerCapacity = isResetOnlyOrLongLived
         ? static_cast<u32>(_totalAllocCapacity > 0x7FFFFFFFu ? 0x7FFFFFFFu : _totalAllocCapacity)
@@ -281,39 +339,43 @@ void AllocBenchExperiment::Setup(const ExperimentParams& params) {
 
 void AllocBenchExperiment::Warmup() {
     ASSERT(_allocator != nullptr);
-    if (_warmupIterations == 0) return;
 
+    // ExperimentRunner calls Warmup once per requested iteration.
     BusBroadcastSink busSink(_eventBus);
     IEventSink* sink = _hasEventSinks ? &busSink : nullptr;
-
-    for (u32 i = 0; i < _warmupIterations; ++i) {
-        WorkloadParams warm{};
-        warm.seed              = _seed + 1 + i;
-        warm.operationCount    = 128;
-        warm.maxLiveObjects    = 128;
-        warm.allocFreeRatio    = 1.0f;
-        warm.sizeDistribution  = SizeDistribution{
-            .type    = DistributionType::Uniform,
-            .minSize = _config.sizeMin,
-            .maxSize = _config.sizeMax,
-        };
-        warm.alignmentDistribution = AlignmentDistribution{};
-        warm.lifetimeModel  = LifetimeModel::Fifo;
-        warm.tickInterval   = 0;
-
-        RunPhaseOnce(_allocator, sink, "Warmup", Name(),
-                     PhaseType::RampUp, 0, warm, ReclaimMode::FreeAll);
-    }
+    WorkloadParams warm{};
+    warm.seed = _seed + 1 + _warmupIndex;
+    warm.operationCount = AllocBenchConfig::kWarmupOperations;
+    warm.maxLiveObjects = AllocBenchConfig::kWarmupOperations;
+    warm.allocFreeRatio = 1.0f;
+    warm.sizeDistribution = SizeDistribution{
+        .type = DistributionType::Uniform,
+        .minSize = _config.sizeMin,
+        .maxSize = _config.sizeMax,
+    };
+    warm.alignmentDistribution = AlignmentDistribution{};
+    warm.lifetimeModel = LifetimeModel::Fifo;
+    warm.tickInterval = 0;
+    _failedAllocations += RunPhaseOnce(_allocator, sink, "Warmup", Name(),
+                 PhaseType::Warmup, _warmupIndex++, warm, ReclaimMode::FreeAll);
+    // Per-object deallocation is a no-op for a monotonic arena.
+    ResetAllocator();
+    // Prime both complete passes without publishing measurement events.
+    RunPair(_warmupIndex - 1, true);
 }
 
 void AllocBenchExperiment::RunPhases(u32 repetitionIndex) {
+    RunPair(repetitionIndex, false);
+}
+
+void AllocBenchExperiment::RunPair(u32 repetitionIndex, bool warmup) {
     ASSERT(_allocator != nullptr);
     ASSERT(_sharedTracker != nullptr && _sharedTracker->isValid());
 
     BusBroadcastSink busSink(_eventBus);
-    IEventSink* sink = _hasEventSinks ? &busSink : nullptr;
+    IEventSink* sink = !warmup && _hasEventSinks ? &busSink : nullptr;
 
-    const bool isResetOnly = IsResetOnly(_config.allocatorType);
+    const bool isResetOnly = UsesReset();
     const bool isLongLived = (_config.lifetime == LifetimeModel::LongLived);
     const f32  steadyRatio = (isResetOnly || isLongLived) ? 1.0f : _config.allocFreeRatio;
 
@@ -355,17 +417,28 @@ void AllocBenchExperiment::RunPhases(u32 repetitionIndex) {
 
     _sharedTracker->Clear();
 
-    // Reset fallback counter before the measured Steady phase so warmup
-    // and RampUp fallbacks don't pollute the per-run metric.
-    if (_segregated) {
-        _segregated->ResetFallbackCount();
+    if (!_replay) {
+        _replay = new AllocatorReplay();
+        _trackerRng = SeededRNG(_seed + 101);
+        _replay->Prepare(ramp, steady, *_sharedTracker);
     }
+    busSink.replay = _replay->Run(*_allocator);
+    _failedAllocations += busSink.replay.failures;
+    ResetAllocator();
+    _trackerRng = SeededRNG(_seed + 101);
 
-    RunPhaseOnce(_allocator, sink, "RampUp", Name(),
+    // Footprint includes live objects from RampUp. Fallback traffic below
+    // counts only requests issued during the timed phase.
+    ASSERT(_fallbackMeter.live == 0);
+    _fallbackMeter.peak = 0;
+
+    _failedAllocations += RunPhaseOnce(_allocator, sink, "RampUp", Name(),
                  PhaseType::RampUp, repetitionIndex,
                  ramp, ReclaimMode::None, _sharedTracker);
 
-    RunPhaseOnce(_allocator, sink, "Steady", Name(),
+    if (_segregated) _segregated->ResetFallbackCount();
+
+    _failedAllocations += RunPhaseOnce(_allocator, sink, "Steady", Name(),
                  PhaseType::Steady, repetitionIndex,
                  steady, ReclaimMode::None, _sharedTracker,
                  /*reclaimCallback=*/nullptr,
@@ -378,7 +451,7 @@ void AllocBenchExperiment::RunPhases(u32 repetitionIndex) {
 
     if (isResetOnly) {
         // Arena reclaim: capture metrics, clear tracker, then Reset()
-        RunPhaseOnce(_allocator, sink, "BulkReclaim", Name(),
+        _failedAllocations += RunPhaseOnce(_allocator, sink, "BulkReclaim", Name(),
                      PhaseType::BulkReclaim, repetitionIndex,
                      bulk, ReclaimMode::Custom,
                      /*externalTracker=*/nullptr,
@@ -388,7 +461,7 @@ void AllocBenchExperiment::RunPhases(u32 repetitionIndex) {
                      /*userData=*/this);
     } else {
         // Standard reclaim: FreeAll via LifetimeTracker
-        RunPhaseOnce(_allocator, sink, "BulkReclaim", Name(),
+        _failedAllocations += RunPhaseOnce(_allocator, sink, "BulkReclaim", Name(),
                      PhaseType::BulkReclaim, repetitionIndex,
                      bulk, ReclaimMode::Custom,
                      /*externalTracker=*/nullptr,
@@ -400,6 +473,8 @@ void AllocBenchExperiment::RunPhases(u32 repetitionIndex) {
 }
 
 void AllocBenchExperiment::Teardown() noexcept {
+    delete _replay;
+    _replay = nullptr;
     // Destroy tracker first (it may reference _allocator for FreeAll)
     if (_sharedTracker) {
         _sharedTracker->~LifetimeTracker();
@@ -420,7 +495,6 @@ void AllocBenchExperiment::Teardown() noexcept {
     _seed       = 0;
     _rng        = SeededRNG{0};
     _trackerRng = SeededRNG{0};
-    _warmupIterations = 0;
 }
 
 // Reclaim callbacks ----------------------------------------------------------
@@ -428,7 +502,6 @@ void AllocBenchExperiment::Teardown() noexcept {
 void AllocBenchExperiment::ArenaReclaimCallback(PhaseContext& ctx) noexcept {
     auto* self = static_cast<AllocBenchExperiment*>(ctx.userData);
     ASSERT(self != nullptr);
-    ASSERT(self->_arena != nullptr);
 
     // Capture live-set metrics before clearing
     if (self->_sharedTracker) {
@@ -439,7 +512,7 @@ void AllocBenchExperiment::ArenaReclaimCallback(PhaseContext& ctx) noexcept {
     }
 
     // Actually free all arena memory in one shot
-    self->_arena->Reset();
+    self->ResetAllocator();
 }
 
 void AllocBenchExperiment::StandardReclaimCallback(PhaseContext& ctx) noexcept {

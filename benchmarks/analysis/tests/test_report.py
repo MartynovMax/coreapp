@@ -80,7 +80,7 @@ class TestNaRendering:
         # Find the single data row.
         data_rows = [l for l in lines
                      if l.startswith("|") and "---" not in l
-                     and "repetition" not in l]
+                     and "scenario" not in l]
         assert data_rows, "Expected at least one data row"
 
         for row_line in data_rows:
@@ -126,7 +126,7 @@ class TestDeterminism:
         table = report_summary_table(simple_run)
         header_line = table.splitlines()[2]  # after "## Summary Metrics\n\n"
         # Check a few expected column names are present in the header.
-        assert "repetition" in header_line
+        assert "scenario" in header_line
         assert "status" in header_line
         assert "rep_min" in header_line
         assert "ops/sec" in header_line
@@ -156,7 +156,7 @@ class TestReportFiltering:
         # The summary table section has only one data row.
         table_section = output[output.index("## Summary Metrics"):]
         data_rows = [l for l in table_section.splitlines()
-                     if l.startswith("|") and "---" not in l and "repetition" not in l]
+                     if l.startswith("|") and "---" not in l and "scenario" not in l]
         assert len(data_rows) == 1
 
     def test_empty_filter_includes_all_records(self, two_record_run):
@@ -164,7 +164,7 @@ class TestReportFiltering:
         output = report_run(two_record_run, flt)
         table_section = output[output.index("## Summary Metrics"):]
         data_rows = [l for l in table_section.splitlines()
-                     if l.startswith("|") and "---" not in l and "repetition" not in l]
+                     if l.startswith("|") and "---" not in l and "scenario" not in l]
         assert len(data_rows) == 2
 
     def test_no_matching_records_shows_placeholder(self):

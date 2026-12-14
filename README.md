@@ -6,7 +6,7 @@ CoreApp is a C++20 low-level library and allocator benchmarking project. It expl
 
 | Area | What it does |
 | --- | --- |
-| [Memory library](core/memory) | Implements bump arenas, fixed-size pools, and segregated free lists alongside a system allocator baseline. |
+| [Memory library](core/memory) | Implements bump arenas, fixed-size pools, and segregated free lists alongside a C runtime heap baseline. |
 | [Benchmark scenarios](benchmarks/experiments/static_matrix_registry.cpp) | Defines 39 scenarios that vary allocation sizes, object lifetimes, and churn. The [runner configuration](benchmarks/config/article1_matrix.json) contains the same matrix. |
 | [Workload engine](benchmarks/workload) | Generates operation streams, tracks live allocations, and executes benchmark phases. |
 | [Analysis](benchmarks/analysis/README.md) | Validates benchmark outputs and produces reports, comparisons, and plots. |
@@ -21,6 +21,16 @@ For like-for-like comparisons, keep the workload, lifetime policy, seed, and env
 - **Published results.** [Object Lifetime Models and Their Effect on Performance and Memory Fragmentation in Specialized C++ Allocators](https://www.ejsit-journal.com/index.php/ejsit/article/view/783) reports measurements for the four allocator strategies across the 39-scenario matrix.
 - **Related work.** [Formalization of Experimental Methods for Evaluating Memory Allocators](https://ijcjournal.org/InternationalJournalOfComputer/article/view/2552) covers lifecycle-aware experiment design. [Architectural Patterns of Specialized Memory Allocators in C++](https://doi.org/10.70315/uloap.ulete.2026.0302013) examines the trade-offs between latency and fragmentation.
 
+### Interpreting historical results
+
+The archived April 2026 Windows runs under `runs/article1` used the label
+`malloc` for a backend that called `VirtualAlloc` for each request. On macOS
+and Linux the same revision used `mmap`. Treat those numbers as direct
+virtual memory measurements. The current `malloc` scenarios use the C runtime
+heap for ordinary alignment. Allocators that use the default heap for backing
+storage or fallback can also change performance. Rerun the full matrix on the
+same hardware and OS before comparing strategies across revisions.
+
 ## Run a benchmark
 
 Use a C++20 compiler and CMake 3.20 or newer. The following commands use a single-config generator on macOS or Linux.
@@ -34,10 +44,14 @@ mkdir -p results
 ./build/benchmarks/coreapp_benchmarks \
   --config=benchmarks/config/article1_matrix.json \
   --filter='article1/*/random/fixed_small' \
-  --seed=42 --warmup=3 --repetitions=5 \
+  --seed=42 --warmup=3 --repetitions=30 \
   --measurements=timer,counter --format=all --out=results/fixed-small
 ```
 
-This example compares the system allocator baseline, a fixed-size pool, and segregated free lists on the same workload of 32-byte allocations with randomized deallocation order. It writes `results/fixed-small.csv` and `results/fixed-small.jsonl`.
+This example compares the C runtime heap baseline, a fixed-size pool, and segregated free lists on the same workload of 32-byte allocations with randomized deallocation order. It writes `results/fixed-small.csv` and `results/fixed-small.jsonl`.
 
 For the full CLI, see the [benchmark guide](benchmarks/README.md). For report generation and plotting, see the [analysis guide](benchmarks/analysis/README.md).
+
+## Benchmark your allocator
+
+Use the [external adapter template](workspace/allocator_adapter/README.md) to compare an allocator from a neighboring project with the runtime heap.

@@ -135,6 +135,7 @@ void SimpleAllocExperiment::Setup(const ExperimentParams& params) {
     _phaseCtx.experimentName = Name();
 
     _warmupIterations = params.warmupIterations;
+    _warmupIndex = 0;
     
     // Pre-allocate shared tracker (protocol requirement: isolation)
     // Calculate maximum capacity needed across all phases
@@ -172,23 +173,21 @@ void SimpleAllocExperiment::Warmup() {
         return; // Skip Warmup if iterations are zero
     }
 
-    for (u32 i = 0; i < _warmupIterations; ++i) {
-        WorkloadParams warm = MakeBaseParams(_seed + 1 + i);
-        warm.operationCount = 128;
-        warm.maxLiveObjects = warm.operationCount; // Ensure FIFO does not overflow
-        warm.allocFreeRatio = 1.0f;
-        warm.tickInterval = 0;
+    WorkloadParams warm = MakeBaseParams(_seed + 1 + _warmupIndex);
+    warm.operationCount = 128;
+    warm.maxLiveObjects = warm.operationCount; // Ensure FIFO does not overflow
+    warm.allocFreeRatio = 1.0f;
+    warm.tickInterval = 0;
 
-        RunPhaseOnce(
-            _allocator,
-            _eventSink,
-            "Warmup",
-            Name(),
-            PhaseType::RampUp,
-            /*repetitionId=*/0,
-            warm,
-            ReclaimMode::FreeAll);
-    }
+    RunPhaseOnce(
+        _allocator,
+        _eventSink,
+        "Warmup",
+        Name(),
+        PhaseType::Warmup,
+        /*repetitionId=*/_warmupIndex++,
+        warm,
+        ReclaimMode::FreeAll);
 }
 
 void SimpleAllocExperiment::RunPhases(u32 repetitionIndex) {

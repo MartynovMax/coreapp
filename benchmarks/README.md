@@ -27,11 +27,26 @@ mkdir -p results
 ./build/benchmarks/coreapp_benchmarks \
   --config=benchmarks/config/article1_matrix.json \
   --filter='article1/*/random/fixed_small' \
-  --seed=42 --warmup=3 --repetitions=5 \
+  --seed=42 --warmup=3 --repetitions=30 \
   --measurements=timer,counter --format=all --out=results/fixed-small
 ```
 
 Omit the filter to run every registered experiment. To run the full article matrix with per-scenario artifacts, see the [workspace batch workflow](../workspace/README.md).
+
+## Verify the full article matrix
+
+From the repository root, choose a new output directory and use Python 3.10+.
+
+```bash
+python3 benchmarks/verify_matrix.py ./build/benchmarks/coreapp_benchmarks results/verified
+```
+
+On Windows pass `build/benchmarks/Release/coreapp_benchmarks.exe` as the first
+argument. Each scenario runs separately with seed 42, three warmups and thirty
+measured repetitions. The verifier assembles the CSV and JSONL through the
+analysis package, checks the counts and rates against phase events and writes
+one Markdown report per scenario. It creates `summary.csv` after all 39 pass.
+See the [metric definitions](output/README.md) before comparing versions.
 
 ## CLI flags
 

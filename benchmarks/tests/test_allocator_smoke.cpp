@@ -186,3 +186,44 @@ TEST(AllocatorCapabilities, ValidateCompatibility_MallocAcceptsAll) {
 }
 
 
+
+TEST(AllocatorSmoke, SingleClassCapacityMatchesControlClass) {
+    auto cfg = MakeSmoke("ideal", AllocatorType::SegregatedList, LifetimeModel::Random,
+                         WorkloadProfile::IdealFit32, 32, 32);
+    AllocBenchExperiment single(cfg);
+    single.Setup({});
+    EXPECT_EQ(single.QueryFootprint(), 32u * 2048);
+    single.Teardown();
+    cfg.workload = WorkloadProfile::FixedSmall;
+    AllocBenchExperiment control(cfg);
+    control.Setup({});
+    EXPECT_GT(control.QueryFootprint(), 32u * 2048);
+    control.Teardown();
+}
+
+TEST(AllocatorSmoke, RepeatableRandomReplay) {
+    struct Sink final : IEventSink {
+        PhaseCompletePayload samples[2]{};
+        void OnEvent(const Event& e) noexcept override {
+            if (e.type == EventType::PhaseComplete && e.data.phaseComplete.phaseType == PhaseType::Steady)
+                samples[e.repetitionId] = e.data.phaseComplete;
+        }
+    } sink;
+    auto cfg = MakeSmoke("repeat", AllocatorType::Malloc, LifetimeModel::Random,
+                         WorkloadProfile::VariableSize, 8, 512);
+    cfg.operationCount = 10000;
+    AllocBenchExperiment experiment(cfg);
+    experiment.AttachEventSink(&sink);
+    experiment.Setup({});
+    experiment.RunPhases(0);
+    experiment.RunPhases(1);
+    experiment.Teardown();
+    EXPECT_FALSE(experiment.HasAllocationFailures());
+    for (const auto& p : sink.samples) {
+        EXPECT_GT(p.replayDurationNs, 0u);
+        EXPECT_EQ(p.replayFailures, 0u);
+        EXPECT_GT(p.bytesFreed, 0u);
+        EXPECT_EQ(p.bytesFreed, sink.samples[0].bytesFreed);
+        EXPECT_EQ(p.peakLiveBytes, sink.samples[0].peakLiveBytes);
+    }
+}

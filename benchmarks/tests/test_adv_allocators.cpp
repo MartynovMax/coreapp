@@ -26,6 +26,7 @@ TEST(AdvancedWorkloadTest, PoolAllocatorReclaimSemantics) {
         4,
         LifetimeModel::LongLived,
         rng,
+        &poolAllocator,
         systemAlloc
     );
     ASSERT_TRUE(tracker->isValid());
@@ -62,6 +63,7 @@ TEST(AdvancedWorkloadTest, PoolAllocatorReclaimSemantics) {
     EXPECT_EQ(ctx.allocCount, 4u);
     
     tracker->~LifetimeTracker();
+    EXPECT_EQ(poolAllocator.UsedBlocks(), usedBefore);
     systemAlloc->Deallocate(core::AllocationInfo{
         .ptr = trackerMem,
         .size = sizeof(LifetimeTracker),

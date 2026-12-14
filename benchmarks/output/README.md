@@ -172,13 +172,13 @@ All records contain:
 
 ## Summary Schema (CSV)
 
-**Schema Version:** `summary.v2`
+**Schema Version:** `summary.v6`
 
 ### Required Columns
 
 | Column | Type | Description |
 |--------|------|-------------|
-| `schema_version` | string | Always `summary.v2` |
+| `schema_version` | string | Always `summary.v6` |
 | `run_id` | string | Unique run identifier |
 | `experiment_name` | string | Experiment name |
 | `experiment_category` | string | Experiment category |
@@ -214,7 +214,27 @@ All records contain:
 | `repetition_median_ns` | u64 | ns | Median repetition time |
 | `repetition_p95_ns` | u64 | ns | 95th percentile time |
 
+The timer and rate columns summarize the complete instrumented Steady phase.
+For the Article 1 scenarios the JSONL Steady events also carry
+`replay_duration_ns` and `replay_failures`. The matrix verifier adds replay
+median, nearest-rank p95 and mean operations per second to its aggregate CSV.
+Both p95 measures describe repetition durations.
+
+When supported, `process_rss_before_bytes` and `process_rss_after_bytes` record
+resident bytes for the whole process immediately outside the replay timer.
+These snapshots include the benchmark harness and retained heap pages. They
+are intended for process-level context. Allocator fragmentation requires a
+dedicated measurement.
+
 ### Counter Metrics
+
+Totals exclude warmup and cover all measured RampUp, Steady and BulkReclaim
+phases. Bulk release counts objects and requested bytes released, even if a
+single arena reset releases many objects. Rates use Steady only. JSONL
+`free_count` counts explicit frees and `total_free_count` includes internal and
+bulk frees. CSV and JSONL share scenario metadata and final validity status.
+The runner buffers events for one scenario before writing them to disk.
+
 
 | Column | Type | Unit | Description |
 |--------|------|------|-------------|
@@ -233,6 +253,14 @@ All records contain:
 |--------|------|------|-------------|
 | `ops_per_sec_mean` | f64 | ops/sec | Mean operations per second |
 | `throughput_bytes_per_sec_mean` | f64 | bytes/sec | Mean throughput |
+| `failed_alloc_count` | u64 | count | Failed allocations during measured phases |
+| `fallback_count` | u64 | count | Steady requests routed to fallback over all repetitions |
+| `reserved_bytes` | u64 | bytes | Fixed capacity plus peak live fallback request bytes, if tracked |
+| `overhead_ratio` | f64 | ratio | Estimated footprint divided by peak live requested bytes |
+| `overhead_ratio_req` | f64 | ratio | Estimated footprint divided by cumulative measured requested bytes |
+| `steady_alloc_probability` | f64 | fraction | Allocation probability before live-set constraints |
+| `steady_alloc_fraction` | f64 | fraction | Successful allocations divided by issued Steady operations |
+| `steady_forced_free_count` | u64 | count | Forced frees at the live-set limit over all Steady phases |
 
 ### NA Handling
 
@@ -252,7 +280,10 @@ All records contain:
 - `ts.v1` — Initial time-series schema
 - `ts.v2` — **Current.** Added environment and build metadata (11 new fields: run_timestamp_utc, os_name, os_version, arch, compiler_name, compiler_version, build_type, build_flags, cpu_model, cpu_cores_logical, cpu_cores_physical)
 - `summary.v1` — Initial summary schema
-- `summary.v2` — **Current.** Added environment and build metadata (11 new columns matching ts.v2 fields)
+- `summary.v2` — Added environment and build metadata (11 new columns matching ts.v2 fields)
+
+- `summary.v5` added failure, fallback and memory fields.
+- `summary.v6` corrects the measurement windows and footprint calculation and reports the realized operation mix.
 
 ### Migration Guide (v1 → v2)
 

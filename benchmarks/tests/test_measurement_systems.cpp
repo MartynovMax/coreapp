@@ -164,6 +164,8 @@ TEST(MeasurementSystemsTest, CounterSystemPublishesExactMetrics) {
     evt.repetitionId = 1;
     evt.data.phaseComplete.allocCount = 100;
     evt.data.phaseComplete.freeCount = 80;
+    evt.data.phaseComplete.totalFreeCount = 80;
+    evt.data.phaseComplete.totalBytesFreed = 3200;
     evt.data.phaseComplete.bytesAllocated = 4096;
     evt.data.phaseComplete.bytesFreed = 3200;
     evt.data.phaseComplete.peakLiveCount = 0; // No tracking
@@ -209,6 +211,7 @@ TEST(MeasurementSystemsTest, CounterSystemPublishesThroughputAndFailures) {
     evt.data.phaseComplete.finalLiveCount = 100;
     evt.data.phaseComplete.finalLiveBytes = 3200;
     evt.data.phaseComplete.failedAllocCount = 3;
+    evt.data.phaseComplete.phaseType = PhaseType::Steady;
     evt.data.phaseComplete.opsPerSec = 1234567.0;
     evt.data.phaseComplete.throughput = 9876543.0;
     evt.data.phaseComplete.reservedBytes = 0; // not available for malloc
@@ -381,4 +384,70 @@ TEST(MeasurementSystemsTest, DisabledSystemsPublishNA) {
     const MetricEntry* phaseDuration = collector.FindMetric("timer.phase_duration_ns");
     ASSERT_NE(phaseDuration, nullptr);
     EXPECT_TRUE(phaseDuration->value.IsNA());
+}
+
+TEST(MeasurementSystemsTest, ThroughputAveragesOnlySteadySamplesAndResets) {
+    CounterMeasurementSystem counter;
+    auto emit = [&](PhaseType phase, double ops, double bytes) {
+        Event event{};
+        event.type = EventType::PhaseComplete;
+        event.data.phaseComplete.phaseType = phase;
+        event.data.phaseComplete.opsPerSec = ops;
+        event.data.phaseComplete.throughput = bytes;
+        counter.OnEvent(event);
+    };
+    counter.OnRunStart("test", 42, 2);
+    emit(PhaseType::RampUp, 900, 9000);
+    emit(PhaseType::Steady, 10, 800);
+    emit(PhaseType::Steady, 30, 100);
+    emit(PhaseType::BulkReclaim, 500, 5000);
+    MetricCollector metrics;
+    counter.PublishMetrics(metrics);
+    EXPECT_DOUBLE_EQ(metrics.FindMetric("counter.throughput_ops_per_sec")->value.AsF64(), 20);
+    EXPECT_DOUBLE_EQ(metrics.FindMetric("counter.throughput_bytes_per_sec")->value.AsF64(), 450);
+
+    counter.OnRunStart("no steady", 42, 0);
+    emit(PhaseType::RampUp, 900, 9000);
+    MetricCollector empty;
+    counter.PublishMetrics(empty);
+    EXPECT_TRUE(empty.FindMetric("counter.throughput_ops_per_sec")->value.IsNA());
+    EXPECT_TRUE(empty.FindMetric("counter.throughput_bytes_per_sec")->value.IsNA());
+}
+
+TEST(MeasurementSystemsTest, SkipWarmupIncludeReclaimAndReportBoundedMix) {
+    CounterMeasurementSystem counter;
+    counter.OnRunStart("bounded", 42, 1);
+    Event event{};
+    event.type = EventType::PhaseComplete;
+    auto& p = event.data.phaseComplete;
+    p.phaseType = PhaseType::Warmup;
+    p.allocCount = 128;
+    p.bytesAllocated = 4096;
+    p.peakLiveBytes = 4096;
+    counter.OnEvent(event);
+    p = {};
+    p.phaseType = PhaseType::Steady;
+    p.allocProbability = 0.9f;
+    p.issuedOpCount = 10;
+    p.allocCount = 6;
+    p.forcedFreeCount = 3;
+    p.bytesAllocated = 192;
+    p.peakLiveBytes = 192;
+    p.totalFreeCount = 4;
+    p.totalBytesFreed = 128;
+    counter.OnEvent(event);
+    p = {};
+    p.phaseType = PhaseType::BulkReclaim;
+    p.totalFreeCount = 2;
+    p.totalBytesFreed = 64;
+    counter.OnEvent(event);
+    MetricCollector metrics;
+    counter.PublishMetrics(metrics);
+    EXPECT_EQ(metrics.FindMetric("counter.alloc_ops")->value.AsU64(), 6u);
+    EXPECT_EQ(metrics.FindMetric("counter.free_ops")->value.AsU64(), 6u);
+    EXPECT_EQ(metrics.FindMetric("counter.bytes_freed")->value.AsU64(), 192u);
+    EXPECT_EQ(metrics.FindMetric("counter.peak_live_bytes")->value.AsU64(), 192u);
+    EXPECT_FLOAT_EQ(metrics.FindMetric("counter.steady_alloc_probability")->value.AsF64(), 0.9f);
+    EXPECT_DOUBLE_EQ(metrics.FindMetric("counter.steady_alloc_fraction")->value.AsF64(), 0.6);
+    EXPECT_EQ(metrics.FindMetric("counter.steady_forced_free_count")->value.AsU64(), 3u);
 }

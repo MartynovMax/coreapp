@@ -176,7 +176,7 @@ void TimerMeasurementSystem::CalculateStatistics(u64& outMin, u64& outMax, f64& 
         outMedian = durations[medianIdx];
     }
 
-    u32 p95Idx = static_cast<u32>(0.95 * static_cast<f64>(_repetitionCount));
+    u32 p95Idx = (95 * _repetitionCount - 1) / 100;
     if (p95Idx >= _repetitionCount) {
         p95Idx = _repetitionCount - 1;
     }

@@ -4,6 +4,7 @@
 // =============================================================================
 
 #include "scenario_loader.hpp"
+#include "../experiments/external_allocator.hpp"
 #include "../common/allocator_capabilities.hpp"
 #include "../runner/experiment_registry.hpp"
 #include "../runner/experiment_descriptor.hpp"
@@ -21,6 +22,7 @@ namespace core::bench {
 namespace {
 
 bool ParseAllocatorType(const std::string& s, AllocatorType& out) noexcept {
+    if (s == "external")        { out = AllocatorType::External;       return true; }
     if (s == "malloc")          { out = AllocatorType::Malloc;         return true; }
     if (s == "monotonic_arena") { out = AllocatorType::MonotonicArena; return true; }
     if (s == "pool_allocator")  { out = AllocatorType::Pool;           return true; }
@@ -50,6 +52,7 @@ bool ParseWorkloadProfile(const std::string& s, WorkloadProfile& out) noexcept {
 
 const char* AllocatorTypeName(AllocatorType t) noexcept {
     switch (t) {
+        case AllocatorType::External:       return "external";
         case AllocatorType::Malloc:         return "malloc";
         case AllocatorType::MonotonicArena: return "monotonic_arena";
         case AllocatorType::Pool:           return "pool_allocator";
@@ -311,6 +314,19 @@ ScenarioLoadResult LoadScenariosFromJson(const char* path) noexcept {
                 return result;
             }
 
+            if (cfg.allocatorType == AllocatorType::External) {
+#ifdef COREAPP_HAS_EXTERNAL_ALLOCATOR
+                const char* error = ExternalAllocatorUsesReset() && cfg.lifetime != LifetimeModel::LongLived
+                    ? "reset-only adapters require long_lived" : ValidateExternalAllocator(cfg);
+#else
+                const char* error = "configure with COREAPP_ALLOCATOR_ADAPTER pointing to an adapter directory";
+#endif
+                if (error) {
+                    snprintf(result.errorMessage, sizeof(result.errorMessage),
+                             "Scenario '%s': %s", cfg.scenarioName, error);
+                    return result;
+                }
+            }
             // --- capability-based compatibility validation ---
             const char* compatError = ValidateScenarioCompatibility(
                 cfg.allocatorType, cfg.workload, cfg.lifetime);

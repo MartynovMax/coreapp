@@ -18,6 +18,7 @@ Testing/
 .cmake/
 *.json
 !/benchmarks/config/article1_matrix.json
+!/workspace/allocator_adapter/scenarios.json
 
 ############################################
 # Visual Studio generated files

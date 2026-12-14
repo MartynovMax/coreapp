@@ -48,6 +48,9 @@ inline constexpr bool HasCap(AllocatorCaps flags, AllocatorCaps cap) noexcept {
 inline constexpr AllocatorCaps GetAllocatorCaps(AllocatorType type) noexcept {
     using C = AllocatorCaps;
     switch (type) {
+        case AllocatorType::External:
+            return C::Allocate | C::Deallocate | C::VariableSize; // Validated by the adapter.
+
         case AllocatorType::Malloc:
             return C::Allocate | C::Deallocate | C::VariableSize;
 

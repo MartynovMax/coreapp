@@ -1,8 +1,8 @@
 """
-ingest_summary.py — ingestion of summary.v2 CSV files.
+ingest_summary.py — ingestion of summary.v6 CSV files.
 
 Responsibility:
-  Read a .csv file produced by the C++ benchmark runner (schema summary.v2)
+  Read a .csv file produced by the C++ benchmark runner (schema summary.v6)
   and return a list of SummaryRecord instances.
 
   Parsing rules:
@@ -142,7 +142,7 @@ def _parse_record(row: dict[str, str]) -> SummaryRecord:
         status=_parse_str(row.get("status", "")),
         failure_class=_parse_str(row.get("failure_class", "")),
 
-        # workload and profile are not in the current summary.v2 C++ schema.
+        # workload and profile are not in the current summary.v6 C++ schema.
         # Parsed opportunistically so the ingestion layer is forward-compatible
         # with future schema additions; remain None when the column is absent.
         workload=_parse_str(row.get("workload", "")),
@@ -181,6 +181,9 @@ def _parse_record(row: dict[str, str]) -> SummaryRecord:
         reserved_bytes=_parse_int(row.get("reserved_bytes", ""), "reserved_bytes"),
         overhead_ratio=_parse_float(row.get("overhead_ratio", ""), "overhead_ratio"),
         overhead_ratio_req=_parse_float(row.get("overhead_ratio_req", ""), "overhead_ratio_req"),
+        steady_alloc_probability=_parse_float(row.get("steady_alloc_probability", ""), "steady_alloc_probability"),
+        steady_alloc_fraction=_parse_float(row.get("steady_alloc_fraction", ""), "steady_alloc_fraction"),
+        steady_forced_free_count=_parse_int(row.get("steady_forced_free_count", ""), "steady_forced_free_count"),
     )
 
 
@@ -203,7 +206,7 @@ def load_summary(path: str) -> list[SummaryRecord]:
 
     Args:
         path: Path to a .csv file produced with ``--format=summary`` or
-              ``--format=all`` (schema ``summary.v2``).
+              ``--format=all`` (schema ``summary.v6``).
 
     Returns:
         List of SummaryRecord instances, one per data row.

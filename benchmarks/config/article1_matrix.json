@@ -1,7 +1,7 @@
 {
   "run_prefix": "article1",
   "default_seed": 42,
-  "default_repetitions": 5,
+  "default_repetitions": 30,
   "default_warmup": 3,
   "workload_profiles": {
     "fixed_small": {"size_min": 32, "size_max": 32, "operation_count": 100000, "max_live_objects": 1000, "alloc_free_ratio": 0.5},

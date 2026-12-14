@@ -8,7 +8,7 @@ and plotting of structured benchmark outputs produced by the C++ benchmark runne
 ### C++ is responsible for
 
 - Generating structured output files (`.jsonl`, `.csv`).
-- Defining and preserving output schemas (`ts.v2`, `summary.v2`).
+- Defining and preserving output schemas (`ts.v2`, `summary.v6`).
 - Schema versioning and guarantees.
 - Correctness and completeness of produced files.
 
@@ -28,7 +28,7 @@ and plotting of structured benchmark outputs produced by the C++ benchmark runne
 | Module                 | Responsibility                                                  |
 |------------------------|-----------------------------------------------------------------|
 | `models.py`            | Internal domain dataclasses (`RunModel`, `SummaryRecord`, etc.) |
-| `ingest_summary.py`    | Load `summary.v2` CSV → `SummaryRecord` list                   |
+| `ingest_summary.py`    | Load `summary.v6` CSV → `SummaryRecord` list                   |
 | `ingest_timeseries.py` | Load `ts.v2` JSONL → `TimeSeriesRecord` list                   |
 | `validate.py`          | Schema version and required-field validation                    |
 | `assemble.py`          | Combine ingested records into a canonical `RunModel`            |
@@ -47,7 +47,7 @@ The C++ runner produces two files per run (with `--out=<base_path>`):
 
 | File                    | Schema       | Content                               |
 |-------------------------|--------------|---------------------------------------|
-| `<base_path>.csv`       | `summary.v2` | Aggregated per-repetition metrics     |
+| `<base_path>.csv`       | `summary.v6` | One aggregate row per scenario     |
 | `<base_path>.jsonl`     | `ts.v2`      | Time-series event / tick / warning log|
 
 Pass `<base_path>` (without extension) as `--input`, `--baseline`, or `--candidate`.  

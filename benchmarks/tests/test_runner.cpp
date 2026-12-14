@@ -1,3 +1,4 @@
+#include "../experiments/alloc_bench_experiment.hpp"
 #include "../runner/experiment_runner.hpp"
 #include "test_helpers.hpp"
 #include "core/base/core_types.hpp"
@@ -309,3 +310,73 @@ TEST(ExperimentRunnerTest, RepetitionIndex_PassedSequentiallyToRunPhases) {
     delete exp;
 }
 
+
+TEST(ExperimentRunnerTest, LongLivedPoolFitsRampAndSteadyAcrossRepetitions) {
+    AllocBenchConfig cfg{};
+    cfg.allocatorType = AllocatorType::Pool;
+    cfg.lifetime = LifetimeModel::LongLived;
+    cfg.maxLiveObjects = 100;
+    cfg.operationCount = 1000;
+    ASSERT_EQ(cfg.PoolCapacity(), 1100u);
+
+    ExperimentRegistry registry;
+    ExperimentRunner runner(registry);
+    MockEventSink sink;
+    AllocBenchExperiment experiment(cfg);
+    experiment.AttachEventSink(&sink);
+    ExperimentParams params{.seed = 42, .warmupIterations = 3, .measuredRepetitions = 2};
+    ASSERT_TRUE(runner.RunExperiment(&experiment, params));
+    u32 steady = 0;
+    u32 rampAndWarmup = 0;
+    for (const auto& event : sink.events) {
+        if (event.type != EventType::PhaseComplete) continue;
+        const auto& phase = event.data.phaseComplete;
+        EXPECT_EQ(phase.failedAllocCount, 0u);
+        if (phase.phaseType == PhaseType::RampUp || phase.phaseType == PhaseType::Warmup) ++rampAndWarmup;
+        if (phase.phaseType == PhaseType::Steady) {
+            ++steady;
+            EXPECT_EQ(phase.allocCount, cfg.operationCount);
+        }
+    }
+    EXPECT_EQ(steady, 2u);
+    EXPECT_EQ(rampAndWarmup, 5u);
+}
+
+TEST(ExperimentRunnerTest, UndersizedExplicitPoolFailsWithoutCounterSystem) {
+    AllocBenchConfig cfg{};
+    cfg.allocatorType = AllocatorType::Pool;
+    cfg.lifetime = LifetimeModel::LongLived;
+    const auto automaticHash = ComputeAllocBenchParamsHash(cfg);
+    cfg.poolBlockCount = 1512;
+    EXPECT_NE(automaticHash, ComputeAllocBenchParamsHash(cfg));
+    EXPECT_EQ(cfg.PoolCapacity(), 1512u);
+    ExperimentRegistry registry;
+    ExperimentRunner runner(registry);
+    AllocBenchExperiment experiment(cfg);
+    EXPECT_FALSE(runner.RunExperiment(&experiment, ExperimentParams{}));
+    EXPECT_TRUE(experiment.HasAllocationFailures());
+}
+
+TEST(ExperimentRunnerTest, SegregatedFootprintIncludesRampButFallbackTrafficDoesNot) {
+    AllocBenchConfig cfg{};
+    cfg.allocatorType = AllocatorType::SegregatedList;
+    cfg.lifetime = LifetimeModel::LongLived;
+    cfg.maxLiveObjects = 2050; // two objects already use fallback before Steady
+    cfg.operationCount = 10;
+    ExperimentRegistry registry;
+    ExperimentRunner runner(registry);
+    MockEventSink sink;
+    AllocBenchExperiment experiment(cfg);
+    experiment.AttachEventSink(&sink);
+    ASSERT_TRUE(runner.RunExperiment(&experiment, {.seed = 42, .warmupIterations = 2, .measuredRepetitions = 2}));
+    u32 steady = 0;
+    for (const auto& event : sink.events) {
+        if (event.type != EventType::PhaseComplete) continue;
+        const auto& data = event.data.phaseComplete;
+        if (data.phaseType != PhaseType::Steady) continue;
+        ++steady;
+        EXPECT_EQ(data.fallbackCount, 10u);
+        EXPECT_EQ(data.reservedBytes, 2048u * (16 + 32 + 64 + 128 + 256 + 512) + 12u * 32);
+    }
+    EXPECT_EQ(steady, 2u);
+}

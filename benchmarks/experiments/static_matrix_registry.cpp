@@ -206,6 +206,7 @@ void RegisterStaticMatrix(ExperimentRegistry& registry) noexcept {
 
         // Derive allocatorName from AllocatorType
         switch (cfg.allocatorType) {
+            case AllocatorType::External:       desc.allocatorName = "external";          break;
             case AllocatorType::Malloc:         desc.allocatorName = "malloc";          break;
             case AllocatorType::MonotonicArena: desc.allocatorName = "monotonic_arena"; break;
             case AllocatorType::Pool:           desc.allocatorName = "pool_allocator";  break;
@@ -216,7 +217,7 @@ void RegisterStaticMatrix(ExperimentRegistry& registry) noexcept {
         desc.factory     = kFactories[i];
 
         desc.scenarioSeed        = cfg.seed;        // 0 = use global default
-        desc.scenarioRepetitions = cfg.repetitions; // 0 = use global default (5)
+        desc.scenarioRepetitions = cfg.repetitions; // 0 = use global default (30)
         desc.scenarioWarmup      = cfg.warmup;      // 0 = use global default (3)
         desc.paramsHash          = ComputeAllocBenchParamsHash(cfg);
 

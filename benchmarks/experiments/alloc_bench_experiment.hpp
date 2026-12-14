@@ -25,6 +25,7 @@ enum class AllocatorType {
     MonotonicArena,
     Pool,
     SegregatedList,
+    External = 255,
 };
 
 // ----------------------------------------------------------------------------
@@ -64,9 +65,20 @@ struct AllocBenchConfig {
     u32 repetitions = 0;   // Number of measured repetitions for this scenario
     u32 warmup      = 0;   // Number of warmup iterations for this scenario
 
-    // PoolAllocator: 0 = derive from sizeMax / maxLiveObjects respectively
+    // Zero selects the default block size and lifetime-specific capacity.
     u32 poolBlockSize  = 0;
     u32 poolBlockCount = 0;
+
+    [[nodiscard]] constexpr u64 PoolCapacity() const noexcept {
+        if (poolBlockCount) return poolBlockCount;
+        if (lifetime != LifetimeModel::LongLived) return static_cast<u64>(maxLiveObjects) + 512;
+        // No slots are recycled between RampUp and the end of Steady.
+        if (operationCount > kU64Max - maxLiveObjects) return 0;
+        const u64 slots = operationCount + maxLiveObjects;
+        return slots < kWarmupOperations ? kWarmupOperations : slots;
+    }
+
+    static constexpr u32 kWarmupOperations = 128;
 };
 
 // ----------------------------------------------------------------------------
@@ -86,6 +98,7 @@ public:
     void Warmup() override;
     void RunPhases(u32 repetitionIndex) override;
     void Teardown() noexcept override;
+    bool HasAllocationFailures() const noexcept override { return _failedAllocations != 0; }
 
     [[nodiscard]] const char* Name()          const noexcept override;
     [[nodiscard]] const char* Category()      const noexcept override;
@@ -111,6 +124,7 @@ public:
 
 private:
     AllocBenchConfig _config;
+    class AllocatorReplay* _replay = nullptr;
 
     core::IAllocator* _allocator = nullptr;
     EventBus          _eventBus;
@@ -119,7 +133,8 @@ private:
     u64       _seed             = 0;
     SeededRNG _rng{0};
     SeededRNG _trackerRng{0};
-    u32       _warmupIterations = 0;
+    u32       _warmupIndex = 0;
+    u64       _failedAllocations = 0;
 
     // MonotonicArena storage (owned)
     core::BumpArena*             _arena        = nullptr;
@@ -128,6 +143,29 @@ private:
     // PoolAllocator storage (owned)
     core::PoolAllocator* _pool = nullptr;
 
+    // Benchmark requests carry the exact size back to Deallocate. Track
+    // overlapping live fallback bytes rather than cumulative traffic.
+    class FallbackMeter final : public IAllocator {
+    public:
+        void* Allocate(const AllocationRequest& request) noexcept override {
+            void* ptr = backing->Allocate(request);
+            if (ptr) {
+                live += request.size;
+                if (live > peak) peak = live;
+            }
+            return ptr;
+        }
+        void Deallocate(const AllocationInfo& info) noexcept override {
+            if (!info.ptr) return;
+            ASSERT(info.size <= live);
+            live -= info.size;
+            backing->Deallocate(info);
+        }
+        IAllocator* backing = nullptr;
+        u64 live = 0;
+        u64 peak = 0;
+    } _fallbackMeter;
+
     // SegregatedListAllocator storage (owned)
     core::SegregatedListAllocator* _segregated = nullptr;
 
@@ -135,7 +173,10 @@ private:
     void*            _trackerMem    = nullptr;
     LifetimeTracker* _sharedTracker = nullptr;
 
-    void SetupAllocator()    noexcept;
+    void RunPair(u32 repetitionIndex, bool warmup);
+    void SetupAllocator();
+    void ResetAllocator() noexcept;
+    bool UsesReset() const noexcept;
     void TeardownAllocator() noexcept;
 
     static void ArenaReclaimCallback(PhaseContext& ctx)    noexcept;
@@ -148,6 +189,7 @@ private:
 inline constexpr u32 ComputeAllocBenchParamsHash(const AllocBenchConfig& cfg) noexcept {
     u32 h = 2166136261u;
     auto mix = [&](u32 v) noexcept { h = (h ^ v) * 16777619u; };
+    mix(2); // Paired replay and deterministic repetition protocol
     mix(static_cast<u32>(cfg.allocatorType));
     mix(static_cast<u32>(cfg.lifetime));
     mix(static_cast<u32>(cfg.workload));
@@ -156,6 +198,11 @@ inline constexpr u32 ComputeAllocBenchParamsHash(const AllocBenchConfig& cfg) no
     mix(static_cast<u32>(cfg.operationCount & 0xFFFFFFFFu));
     mix(static_cast<u32>(cfg.operationCount >> 32));
     mix(cfg.maxLiveObjects);
+    if (cfg.allocatorType == AllocatorType::Pool) {
+        mix(cfg.poolBlockSize ? cfg.poolBlockSize : cfg.sizeMax);
+        mix(static_cast<u32>(cfg.PoolCapacity()));
+        mix(static_cast<u32>(cfg.PoolCapacity() >> 32));
+    }
     // Encode allocFreeRatio as fixed-point (4 decimal places) to avoid FP reinterpret_cast
     mix(static_cast<u32>(cfg.allocFreeRatio * 10000.0f + 0.5f));
     return h;

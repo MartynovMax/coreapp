@@ -130,12 +130,13 @@ void CsvSummaryWriter::WriteHeader() noexcept {
 
     // Overhead proxy metrics (fragmentation / memory amplification)
     fprintf(_file, "overhead_ratio,");         // reserved_bytes / peak_live_bytes
-    fprintf(_file, "overhead_ratio_req\n");    // reserved_bytes / requested_bytes (last column)
+    fprintf(_file, "overhead_ratio_req,");
+    fprintf(_file, "steady_alloc_probability,steady_alloc_fraction,steady_forced_free_count\n");
 }
 
 void CsvSummaryWriter::WriteRow(const MetricCollector& collector) noexcept {
     // Schema version
-    fprintf(_file, "summary.v5,");
+    fprintf(_file, "summary.v6,");
 
     // Run validity (protocol requirement)
     WriteCsvQuotedField(_file, RunStatusToString(_metadata.status));
@@ -197,7 +198,10 @@ void CsvSummaryWriter::WriteRow(const MetricCollector& collector) noexcept {
 
     // Overhead proxy metrics
     WriteMetricValue(collector, "counter.overhead_ratio");
-    WriteLastMetricValue(collector, "counter.overhead_ratio_req");
+    WriteMetricValue(collector, "counter.overhead_ratio_req");
+    WriteMetricValue(collector, "counter.steady_alloc_probability");
+    WriteMetricValue(collector, "counter.steady_alloc_fraction");
+    WriteLastMetricValue(collector, "counter.steady_forced_free_count");
 
     fprintf(_file, "\n");
 }

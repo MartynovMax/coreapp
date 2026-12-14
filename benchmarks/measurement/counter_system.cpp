@@ -85,7 +85,7 @@ const MetricDescriptor CounterMeasurementSystem::_descriptors[] = {
     {
         .name = "counter.reserved_bytes",
         .unit = "bytes",
-        .classification = MetricClassification::Optional,
+        .classification = MetricClassification::Proxy,
         .capability = Capabilities::FootprintTracking,
     },
     // Overhead proxy 1: reserved_bytes / peak_live_bytes
@@ -111,6 +111,9 @@ const MetricDescriptor CounterMeasurementSystem::_descriptors[] = {
         .classification = MetricClassification::Exact,
         .capability = nullptr,
     },
+    {"counter.steady_alloc_probability", "ratio", MetricClassification::Exact, nullptr},
+    {"counter.steady_alloc_fraction", "ratio", MetricClassification::Exact, nullptr},
+    {"counter.steady_forced_free_count", "count", MetricClassification::Exact, nullptr},
 };
 
 CounterMeasurementSystem::CounterMeasurementSystem() noexcept
@@ -135,10 +138,11 @@ void CounterMeasurementSystem::OnEvent(const Event& event) noexcept {
             // Peak metrics use max(); additive counters use +=.
             const auto& payload = event.data.phaseComplete;
 
+            if (payload.phaseType == PhaseType::Warmup) break;
             _counters.allocOps       += payload.allocCount;
-            _counters.freeOps        += payload.freeCount;
+            _counters.freeOps        += payload.totalFreeCount;
             _counters.bytesAllocated += payload.bytesAllocated;
-            _counters.bytesFreed     += payload.bytesFreed;
+            _counters.bytesFreed     += payload.totalBytesFreed;
             _counters.failedAllocCount += payload.failedAllocCount;
             _counters.sanityCheckFailures += payload.sanityCheckFailures;
 
@@ -156,14 +160,19 @@ void CounterMeasurementSystem::OnEvent(const Event& event) noexcept {
             _counters.fallbackCount += payload.fallbackCount;
             if (payload.hasFallbackTracking) _counters.hasFallbackTracking = true;
 
-            // Reserved bytes: use the latest non-zero value (footprint at end of phase)
-            if (payload.reservedBytes > 0)
+            // Use the highest capacity plus live fallback peak across repetitions.
+            if (payload.reservedBytes > _counters.reservedBytes)
                 _counters.reservedBytes = payload.reservedBytes;
 
-            // Throughput: use the Steady phase values (highest ops/sec with real work)
-            if (payload.opsPerSec > _counters.throughputOpsPerSec) {
-                _counters.throughputOpsPerSec = payload.opsPerSec;
-                _counters.throughputBytesPerSec = payload.throughput;
+            // Match the timer's measurement window. Each repetition has equal weight.
+            if (payload.phaseType == PhaseType::Steady) {
+                ++_counters.steadySamples;
+                _counters.steadyIssued += payload.issuedOpCount;
+                _counters.steadyAllocated += payload.allocCount;
+                _counters.steadyForcedFree += payload.forcedFreeCount;
+                _counters.allocProbability = payload.allocProbability;
+                _counters.opsPerSecSum += payload.opsPerSec;
+                _counters.bytesPerSecSum += payload.throughput;
             }
 
             // Check if peak metrics are valid (non-zero indicates tracking was active)
@@ -180,7 +189,7 @@ void CounterMeasurementSystem::OnEvent(const Event& event) noexcept {
                 ++_counters.sanityCheckFailures;
             }
             // final_live_bytes cannot exceed total bytes ever allocated
-            if (payload.finalLiveBytes > payload.bytesAllocated && payload.bytesAllocated > 0) {
+            if (payload.finalLiveBytes > _counters.bytesAllocated) {
                 ++_counters.sanityCheckFailures;
             }
 
@@ -237,9 +246,14 @@ void CounterMeasurementSystem::PublishMetrics(MetricCollector& collector) noexce
     collector.PublishFromDescriptor(_descriptors[6], MetricValue::FromU64(_counters.finalLiveCount));
     collector.PublishFromDescriptor(_descriptors[7], MetricValue::FromU64(_counters.finalLiveBytes));
 
-    // Publish throughput
-    collector.PublishFromDescriptor(_descriptors[8], MetricValue::FromF64(_counters.throughputOpsPerSec));
-    collector.PublishFromDescriptor(_descriptors[9], MetricValue::FromF64(_counters.throughputBytesPerSec));
+    if (_counters.steadySamples > 0) {
+        const auto samples = static_cast<f64>(_counters.steadySamples);
+        collector.PublishFromDescriptor(_descriptors[8], MetricValue::FromF64(_counters.opsPerSecSum / samples));
+        collector.PublishFromDescriptor(_descriptors[9], MetricValue::FromF64(_counters.bytesPerSecSum / samples));
+    } else {
+        collector.RegisterMetric(_descriptors[8]);
+        collector.RegisterMetric(_descriptors[9]);
+    }
 
     // Publish failure count
     collector.PublishFromDescriptor(_descriptors[10], MetricValue::FromU64(_counters.failedAllocCount));
@@ -271,6 +285,15 @@ void CounterMeasurementSystem::PublishMetrics(MetricCollector& collector) noexce
         collector.PublishFromDescriptor(_descriptors[14], MetricValue::FromF64(_counters.overheadRatioReq));
     } else {
         collector.RegisterMetric(_descriptors[14]); // NA
+    }
+
+    if (_counters.steadyIssued) {
+        collector.PublishFromDescriptor(_descriptors[16], MetricValue::FromF64(_counters.allocProbability));
+        collector.PublishFromDescriptor(_descriptors[17], MetricValue::FromF64(
+            static_cast<f64>(_counters.steadyAllocated) / static_cast<f64>(_counters.steadyIssued)));
+        collector.PublishFromDescriptor(_descriptors[18], MetricValue::FromU64(_counters.steadyForcedFree));
+    } else {
+        for (u32 i = 16; i < _descriptorCount; ++i) collector.RegisterMetric(_descriptors[i]);
     }
 
     // Publish sanity check failure count
