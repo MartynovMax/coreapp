@@ -1,0 +1,19 @@
+{
+  "run_prefix": "grouped_example",
+  "default_seed": 42,
+  "default_warmup": 3,
+  "default_repetitions": 30,
+  "workload_profiles": {
+    "fixed_small": {
+      "size_min": 32,
+      "size_max": 32,
+      "operation_count": 100000,
+      "max_live_objects": 1000,
+      "alloc_free_ratio": 1.0
+    }
+  },
+  "scenarios": [
+    {"name": "malloc_reference", "allocator": "malloc", "lifetime": "long_lived", "workload": "fixed_small"},
+    {"name": "grouped_allocator", "allocator": "external", "lifetime": "long_lived", "workload": "fixed_small"}
+  ]
+}

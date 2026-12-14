@@ -31,7 +31,26 @@ When your adapter uses the allocator project's checkout, pass its path:
 python3 workspace/run_allocator.py --adapter "../my-allocator-adapter" --project-root "../my-project"
 ```
 
-The script prints the location of `comparison.csv` and the raw JSONL files.
+Open `report.html` in the results directory for the median versus `malloc`
+and a plot of every repetition. It works offline. The same directory contains
+`comparison.csv` and the raw JSONL files.
 Follow the [full integration guide](../../benchmarks/docs/external_allocator_guide.md)
 in the CoreApp checkout for complete C++ and CMake examples, reset-only
 allocators and help reading the results.
+
+## Try the grouped allocator example
+
+[The commented example](grouped_allocator.cpp) places 32-byte objects into a
+single block and releases it when the last object is freed. It uses the C++
+standard library and demonstrates setup, request validation and capacity
+reporting.
+
+In your copied folder, change the source in `CMakeLists.txt` to
+`grouped_allocator.cpp`. Keep the target name and pass the matching workload:
+
+```sh
+python3 workspace/run_allocator.py --adapter "../my-allocator-adapter" --config "../my-allocator-adapter/grouped_scenarios.json"
+```
+
+On Windows, use `py -3` in place of `python3`. The config compares the
+grouped allocator with `malloc` using the same `long_lived` workload.

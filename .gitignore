@@ -19,6 +19,7 @@ Testing/
 *.json
 !/benchmarks/config/article1_matrix.json
 !/workspace/allocator_adapter/scenarios.json
+!/workspace/allocator_adapter/grouped_scenarios.json
 
 ############################################
 # Visual Studio generated files

@@ -22,8 +22,8 @@ On Windows, use `py -3 workspace/run_allocator.py`. Run the commands in this
 guide from the CoreApp checkout unless a step says otherwise.
 
 The bundled example compares two paths to the same runtime heap. Both
-scenarios should finish successfully and produce a `comparison.csv` in the
-printed results directory. This checks the build, scenario loader and exports.
+scenarios should finish successfully and produce `report.html` and
+`comparison.csv` in the printed results directory. This checks the build, scenario loader and exports.
 Small timing differences are possible.
 
 ## 2. Copy the adapter template next to CoreApp
@@ -180,6 +180,11 @@ In the `long_lived` profile, plan for `max_live_objects + operation_count`
 objects to coexist. Check capacity in bytes with alignment and allocator
 metadata in mind.
 
+The template folder also contains a [commented grouped allocator](../../workspace/allocator_adapter/grouped_allocator.cpp)
+and its [comparison config](../../workspace/allocator_adapter/grouped_scenarios.json).
+Switch the source file on the adapter target and pass the config with
+`--config` to run it.
+
 ## 4. Connect your build dependencies
 
 The standard C++ example works with this entire `CMakeLists.txt`:
@@ -306,10 +311,17 @@ its path. Run `python3 workspace/run_allocator.py --help` to list the options.
 
 ## 7. Read the results
 
-Open the directory printed after `Results:`. It contains:
+Open the directory printed after `Results:`. Start with `report.html`. It
+opens offline and compares the median Steady replay time with `malloc` when
+there is one matching baseline. A result of 0.80× took 80% of the baseline
+time. The repetition plot shows every measured replay. Comparisons are grouped
+by workload, lifetime, seed, warmup count and repetition count.
+
+The directory contains:
 
 | File | What it contains |
 | --- | --- |
+| `report.html` | Standalone charts and exact replay samples |
 | `comparison.csv` | One row per scenario, including the replay median |
 | `<scenario>.csv` | Counts, phase timing summaries and capacity estimates |
 | `<scenario>.jsonl` | Individual phase records, including replay duration and failures |

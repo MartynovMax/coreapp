@@ -9,6 +9,8 @@ import statistics
 import subprocess
 import tempfile
 
+from allocator_report import write_report
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -48,7 +50,7 @@ def main():
     out = Path(tempfile.mkdtemp(prefix="allocator-", dir=results))
     config = Path(shutil.copyfile(config, out / "scenarios.json"))
     print(f"Results: {out}", flush=True)
-    rows = []
+    results_data = []
     for name in names:
         base = out / name
         run(runner, f"--config={config}", f"--filter={name}", "--format=all",
@@ -58,16 +60,25 @@ def main():
         if row["status"] != "valid":
             raise ValueError(f"Invalid scenario: {name}")
         with base.with_suffix(".jsonl").open(encoding="utf-8") as source:
-            steady = [
-                e["payload"]["replay_duration_ns"] for e in map(json.loads, source)
+            replay = sorted(
+                (e["repetition_id"], e["payload"]["replay_duration_ns"])
+                for e in map(json.loads, source)
                 if e.get("phase_name") == "Steady" and e["payload"].get("event_type") == "PhaseComplete"
-            ]
-        row["replay_median_ns"] = statistics.median(steady)
-        rows.append(row)
+            )
+        expected = int(row["measured_repetitions"])
+        if [index for index, _ in replay] != list(range(expected)) or any(ns <= 0 for _, ns in replay):
+            raise ValueError(f"Incomplete or invalid Steady replay samples: {name}")
+        samples = [ns for _, ns in replay]
+        row["replay_median_ns"] = statistics.median(samples)
+        results_data.append((row, samples))
+    rows = [row for row, _ in results_data]
     with (out / "comparison.csv").open("w", newline="", encoding="utf-8") as dest:
         writer = csv.DictWriter(dest, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
+    report = out / "report.html"
+    write_report(report, results_data, cfg)
+    print(f"Open the report: {report}", flush=True)
 
 
 if __name__ == "__main__":
