@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="coreapp-token" content="__RUN_TOKEN__">
+<title>Configure an allocator experiment</title>
+<style>
+:root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #173247;
+        background: #f2f6f6; --line: #ccdadd; --accent: #086a62; --muted: #476273; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 70rem; margin: auto; padding: 2.5rem clamp(1rem, 5vw, 2.5rem); }
+h1 { font-size: clamp(2rem, 6vw, 3.2rem); line-height: 1.08; margin: 0; }
+h2 { font-size: 1.2rem; margin: 0 0 1rem; }
+p { margin: .65rem 0; }
+.lead, small, .hint { color: var(--muted); }
+.path { overflow-wrap: anywhere; font-size: .88rem; }
+.card { background: white; border: 1px solid var(--line); border-radius: .8rem;
+        padding: clamp(1rem, 3vw, 1.5rem); margin-top: 1rem; min-width: 0; }
+.presets { margin-top: 1.5rem; }
+.layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 1rem; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: .85rem; }
+.wide { grid-column: 1 / -1; }
+label { display: flex; flex-direction: column; gap: .25rem; font-weight: 650; }
+input, select, button { font: inherit; }
+input, select { width: 100%; min-width: 0; border: 1px solid #8fa8ac; border-radius: .4rem;
+                 padding: .46rem .58rem; color: inherit; background: white; }
+input:disabled { color: #566b70; background: #f1f5f5; }
+:focus-visible { outline: 3px solid #0d8177; outline-offset: 2px; }
+.action { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1.2rem 0 .6rem; }
+button, .button { border: 1px solid var(--accent); border-radius: .45rem; padding: .55rem .85rem;
+                  color: var(--accent); background: white; font-weight: 700; cursor: pointer;
+                  text-decoration: none; }
+.primary { background: var(--accent); color: white; }
+button:disabled { cursor: default; opacity: .55; }
+[hidden] { display: none !important; }
+#notice { color: #952f25; min-height: 1.5em; }
+.log { height: 16rem; overflow: auto; background: #162e3b; color: #e1edf0;
+       padding: 1rem; border-radius: .5rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 45rem) { .layout { grid-template-columns: 1fr; gap: 0; } }
+@media (max-width: 27rem) { .fields { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Configure an allocator experiment</h1>
+  <p class="lead">Compare your adapter with <code>malloc</code> on the same workload.</p>
+  <p class="path hint">Adapter <code>__ADAPTER_PATH__</code></p>
+
+  <form id="experiment">
+    <section class="card presets">
+      <h2>Start with a workload</h2>
+      <label for="preset">Preset</label>
+      <select id="preset">
+        <option value="fixed">Small objects · random reuse</option>
+        <option value="mixed">Mixed sizes · random reuse</option>
+        <option value="queue">Queue buffers · FIFO</option>
+        <option value="nested">Temporary allocations · LIFO</option>
+        <option value="grouped">Objects freed as a group</option>
+      </select>
+      <p id="presetHint" class="hint"></p>
+      <small>Presets model common patterns with synthetic workloads. Edit any setting below.</small>
+    </section>
+
+    <div class="layout">
+      <section class="card">
+        <h2>Workload</h2>
+        <div class="fields">
+          <label class="wide">Object lifetime
+            <select name="lifetime">
+              <option value="random">Random · free a random live object</option>
+              <option value="fifo">FIFO · free the oldest live object</option>
+              <option value="lifo">LIFO · free the newest live object</option>
+              <option value="long_lived">Long-lived · retain objects until cleanup</option>
+            </select>
+          </label>
+          <label>Minimum request (bytes)
+            <input name="size_min" type="number" min="1" max="4294967295" required>
+          </label>
+          <label>Maximum request (bytes)
+            <input name="size_max" type="number" min="1" max="4294967295" required>
+          </label>
+          <label>Steady operations
+            <input name="operation_count" type="number" min="1" max="9007199254740991" required>
+          </label>
+          <label id="liveLabel"><span>Live-object limit</span>
+            <input name="max_live_objects" type="number" min="1" max="2147483647" required>
+          </label>
+          <label class="wide">Allocation probability before live-object constraints (%)
+            <input name="alloc_free_ratio" type="number" min="0" max="100" step="0.01" required>
+          </label>
+        </div>
+      </section>
+      <section class="card">
+        <h2>Measurement</h2>
+        <div class="fields">
+          <label>Warmups
+            <input name="warmup" type="number" value="3" min="1" max="4294967295" required>
+          </label>
+          <label>Measured repetitions
+            <input name="repetitions" type="number" value="30" min="5" max="1024" required>
+          </label>
+          <label class="wide">Random seed
+            <input name="seed" type="number" value="42" min="1" max="9007199254740991" required>
+          </label>
+        </div>
+        <p id="workloadHint" class="hint"></p>
+        <div class="action">
+          <button class="primary" type="submit" id="run">Run experiment</button>
+          <button type="button" id="download">Download JSON</button>
+        </div>
+        <p id="notice" role="alert"></p>
+      </section>
+    </div>
+  </form>
+
+  <section class="card" id="runPanel" hidden>
+    <h2>Run status</h2>
+    <p id="status" role="status"></p>
+    <a class="button" id="report" href="/report" target="_blank" rel="noopener" hidden>Open report</a>
+    <pre class="log" id="log" tabindex="0" aria-label="Experiment log"></pre>
+  </section>
+</main>
+<script>
+"use strict";
+
+const form = document.querySelector("#experiment");
+const field = name => form.elements.namedItem(name);
+const byId = id => document.getElementById(id);
+const presets = {
+  fixed: ["random", 32, 32, 100000, 1000, 50,
+          "Small fixed-size objects with interleaved allocation and release."],
+  mixed: ["random", 16, 512, 100000, 1000, 50,
+          "Different request sizes sharing the same heap."],
+  queue: ["fifo", 64, 256, 150000, 500, 50,
+          "A stream of buffers released in the order they were created."],
+  nested: ["lifo", 32, 256, 100000, 500, 50,
+           "Temporary buffers released in reverse creation order."],
+  grouped: ["long_lived", 32, 32, 100000, 1000, 100,
+            "Objects accumulate until cleanup. Use a compatible adapter, such as the grouped example."],
+};
+const workloadKeys = ["lifetime", "size_min", "size_max",
+                      "operation_count", "max_live_objects", "alloc_free_ratio"];
+
+function updateHints() {
+  const grouped = field("lifetime").value === "long_lived";
+  field("alloc_free_ratio").disabled = grouped;
+  field("alloc_free_ratio").closest("label").hidden = grouped;
+  byId("liveLabel").querySelector("span").textContent =
+    grouped ? "RampUp objects" : "Live-object limit";
+  byId("workloadHint").textContent = grouped
+    ? "All Steady operations allocate. Capacity must cover RampUp objects plus Steady operations."
+    : "The live-object limit can force frees even when the probability favors allocation.";
+}
+
+function setPreset() {
+  const preset = presets[byId("preset").value];
+  workloadKeys.forEach((name, i) => { field(name).value = preset[i]; });
+  byId("presetHint").textContent = preset[6];
+  updateHints();
+}
+
+function settings() {
+  const config = {lifetime: field("lifetime").value};
+  for (const name of [...workloadKeys.slice(1), "warmup", "repetitions", "seed"]) {
+    config[name] = field(name).valueAsNumber;
+  }
+  config.alloc_free_ratio = config.lifetime === "long_lived" ? 1 : config.alloc_free_ratio / 100;
+  return config;
+}
+
+async function post(path) {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-CoreApp-Token": document.querySelector('meta[name="coreapp-token"]').content,
+    },
+    body: JSON.stringify(settings()),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || "Request failed. Open the form using the local Python launcher.");
+  }
+  return response.json();
+}
+
+function handleError(error) {
+  byId("notice").textContent = error.message;
+}
+
+async function refresh() {
+  try {
+    const response = await fetch("/api/status");
+    if (!response.ok) throw new Error("The local launcher is unavailable.");
+    const state = await response.json();
+    byId("run").disabled = state.status === "running";
+    byId("runPanel").hidden = state.status === "idle";
+    byId("report").hidden = !state.report;
+    byId("status").textContent = {
+      running: "Building and running the experiment…",
+      complete: "Run complete. The report and CSV are in the results directory.",
+      failed: "Run failed. Check the log below.",
+    }[state.status] || "";
+    const log = byId("log");
+    if (log.textContent !== state.log) {
+      const follow = log.scrollHeight - log.scrollTop <= log.clientHeight + 20;
+      log.textContent = state.log;
+      if (follow) log.scrollTop = log.scrollHeight;
+    }
+  } catch (error) {
+    byId("run").disabled = false;
+    handleError(error);
+  }
+}
+
+form.addEventListener("submit", async event => {
+  event.preventDefault();
+  byId("notice").textContent = "";
+  byId("run").disabled = true;
+  try {
+    await post("/api/run");
+    await refresh();
+  } catch (error) {
+    byId("run").disabled = false;
+    handleError(error);
+  }
+});
+
+byId("download").addEventListener("click", async () => {
+  byId("notice").textContent = "";
+  if (!form.reportValidity()) return;
+  try {
+    const config = await post("/api/config");
+    const url = URL.createObjectURL(new Blob([JSON.stringify(config, null, 2) + "\n"],
+                                             {type: "application/json"}));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "experiment.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  } catch (error) {
+    handleError(error);
+  }
+});
+
+byId("preset").addEventListener("change", setPreset);
+field("lifetime").addEventListener("change", updateHints);
+setPreset();
+refresh();
+setInterval(refresh, 1200);
+</script>
+</body>
+</html>

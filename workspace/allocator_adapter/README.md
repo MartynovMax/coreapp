@@ -17,7 +17,19 @@ Copy-Item -Recurse workspace/allocator_adapter ../my-allocator-adapter
 py -3 workspace/run_allocator.py --adapter "../my-allocator-adapter"
 ```
 
-Once that run succeeds, edit these files in your copy:
+To set up an experiment in your browser, open the local configurator from the
+CoreApp checkout:
+
+```sh
+python3 workspace/configure_allocator.py --adapter "../my-allocator-adapter"
+```
+
+Choose a workload preset, adjust the settings and click **Run experiment**.
+The button builds the selected adapter and runs it against `malloc`. Use
+**Download JSON** to save the settings for a later command-line run.
+On Windows, use `py -3` in place of `python3`.
+
+Once the copied starter runs successfully, edit these files in your copy:
 
 | File | What to change |
 | --- | --- |

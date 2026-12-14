@@ -237,7 +237,24 @@ The launcher passes `--project-root` to CMake as
 `target_include_directories`. Keep project-specific defines and dependencies on
 the adapter target.
 
-## 5. Set the workload in `scenarios.json`
+## 5. Configure the workload
+
+To configure a single adapter-versus-`malloc` comparison in your browser,
+launch the local configurator from the CoreApp checkout:
+
+```sh
+python3 workspace/configure_allocator.py --adapter "../my-allocator-adapter"
+```
+
+Pass `--project-root "../my-project"` if the adapter depends on another
+checkout. On Windows, use `py -3` instead of `python3`. Choose a preset,
+check that its size range and lifetime match your adapter, then select
+**Run experiment**. The launcher builds the benchmark and shows its progress.
+Use **Open report** once the run completes. **Download JSON** saves a
+configuration that you can use later with `run_allocator.py --config`.
+Press Ctrl+C in the terminal to stop the local configurator.
+
+### Configure a workload by hand
 
 Start with this configuration for an allocator that supports per-object
 deallocation:
