@@ -133,6 +133,22 @@ All records contain:
 }
 ```
 
+### Group retention checkpoint
+
+For group-retention scenarios, the Steady `PhaseComplete` event also carries
+a checkpoint sampled after the first cleanup pass and before the survivors
+are freed:
+
+| JSONL payload field | Meaning |
+| --- | --- |
+| `retention_groups` | Number of independent groups in this repetition |
+| `retained_live_count` | Number of objects still live at the checkpoint |
+| `retained_live_bytes` | Requested bytes of those live objects |
+| `retained_reserved_bytes` | Allocator-reported reserved bytes at the checkpoint, or `null` when unavailable |
+
+The checkpoint is outside the timed allocation pass. Peak `reserved_bytes`
+and final live bytes after BulkReclaim refer to different points in the run.
+
 ### Example: Tick Event (v2)
 
 ```json
@@ -261,6 +277,16 @@ The runner buffers events for one scenario before writing them to disk.
 | `steady_alloc_probability` | f64 | fraction | Allocation probability before live-set constraints |
 | `steady_alloc_fraction` | f64 | fraction | Successful allocations divided by issued Steady operations |
 | `steady_forced_free_count` | u64 | count | Forced frees at the live-set limit over all Steady phases |
+
+### Adapter launcher comparison CSV
+
+The adapter launcher writes `comparison.csv` alongside the runner's
+individual summary files. It adds `replay_median_ns` from the raw Steady
+samples and `comparison_label` when the configuration supplies a label.
+For retention scenarios, it also adds `retained_live_objects`,
+`retained_live_bytes` and the median `retained_reserved_bytes`.
+If any repetition lacks a reserved-capacity measurement, the retained
+capacity cell is blank.
 
 ### NA Handling
 

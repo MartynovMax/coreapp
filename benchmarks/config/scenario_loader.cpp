@@ -314,10 +314,37 @@ ScenarioLoadResult LoadScenariosFromJson(const char* path) noexcept {
                 return result;
             }
 
+            if (item.contains("retention_groups") || item.contains("survivors_per_group")) {
+                const auto groups = item.value("retention_groups", u64{0});
+                const auto survivors = item.value("survivors_per_group", u64{0});
+                constexpr u64 maxGroupCount = 0xFFFFFFFFu;
+                if (!item.contains("retention_groups") || !item["retention_groups"].is_number_unsigned() ||
+                    !item.contains("survivors_per_group") || !item["survivors_per_group"].is_number_unsigned() ||
+                    !groups || groups > maxGroupCount || survivors > maxGroupCount || survivors >= cfg.operationCount ||
+                    cfg.sizeMin != cfg.sizeMax || cfg.lifetime != LifetimeModel::LongLived ||
+                    cfg.operationCount > kU64Max / groups / cfg.sizeMax ||
+                    (cfg.allocatorType != AllocatorType::Malloc && cfg.allocatorType != AllocatorType::External)) {
+                    snprintf(result.errorMessage, sizeof(result.errorMessage),
+                             "Scenario '%s': group retention requires malloc or an external adapter, "
+                             "fixed-size long_lived requests and fewer survivors than objects per group",
+                             cfg.scenarioName);
+                    return result;
+                }
+                cfg.retentionGroups = static_cast<u32>(groups);
+                cfg.survivorsPerGroup = static_cast<u32>(survivors);
+            }
+
             if (cfg.allocatorType == AllocatorType::External) {
 #ifdef COREAPP_HAS_EXTERNAL_ALLOCATOR
-                const char* error = ExternalAllocatorUsesReset() && cfg.lifetime != LifetimeModel::LongLived
-                    ? "reset-only adapters require long_lived" : ValidateExternalAllocator(cfg);
+                auto adapterConfig = cfg;
+                if (cfg.retentionGroups) adapterConfig.maxLiveObjects = 0;
+                const char* error = nullptr;
+                if (ExternalAllocatorUsesReset() && cfg.retentionGroups)
+                    error = "group retention requires per-object deallocation";
+                else if (ExternalAllocatorUsesReset() && cfg.lifetime != LifetimeModel::LongLived)
+                    error = "reset-only adapters require long_lived";
+                else
+                    error = ValidateExternalAllocator(adapterConfig);
 #else
                 const char* error = "configure with COREAPP_ALLOCATOR_ADAPTER pointing to an adapter directory";
 #endif

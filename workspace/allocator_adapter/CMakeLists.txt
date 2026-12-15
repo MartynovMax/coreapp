@@ -1,6 +1,8 @@
-# To try the grouped example, replace adapter.cpp with grouped_allocator.cpp
-# and pass grouped_scenarios.json to the launcher with --config.
-add_library(coreapp_allocator_adapter STATIC adapter.cpp)
+if(COREAPP_GROUPED_EXAMPLE)
+    add_library(coreapp_allocator_adapter STATIC grouped_allocator.cpp)
+else()
+    add_library(coreapp_allocator_adapter STATIC adapter.cpp)
+endif()
 
 # TODO: Add your allocator's dependencies to this target.
 # The launcher sets COREAPP_ALLOCATOR_PROJECT when you pass --project-root.

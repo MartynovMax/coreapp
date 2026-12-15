@@ -42,19 +42,27 @@ td, .value { font-variant-numeric: tabular-nums; white-space: nowrap; }
 """
 
 
-def median_bars(runs):
-    baselines = [row for row, _ in runs if row["allocator"] == "malloc"]
+def display_name(row):
+    return escape(row.get("comparison_label", row["experiment_name"]))
+
+
+def median_bars(runs, baseline_name=None):
+    if baseline_name:
+        baselines = [row for row, _ in runs if row["experiment_name"] == baseline_name]
+    else:
+        baselines = [row for row, _ in runs if row["allocator"] == "malloc"]
     if len(baselines) != 1:
-        reason = "No matching malloc scenario" if not baselines else "Multiple matching malloc scenarios"
+        reason = "No matching baseline" if not baselines else "Multiple matching malloc scenarios"
         return f'<p class="hint">{reason}. The plot below shows absolute durations.</p>'
 
     baseline = baselines[0]["replay_median_ns"]
     ratios = [row["replay_median_ns"] / baseline for row, _ in runs]
     scale = max(ratios) * 1.08
-    bars = ['<p class="hint">Replay time ÷ malloc replay time. Lower is faster. '
-            'The vertical mark shows malloc at 1.00×.</p>']
+    label = display_name(baselines[0]) if baseline_name else "malloc"
+    bars = [f'<p class="hint">Replay time ÷ baseline replay time. Lower is faster. '
+            f'The vertical mark shows {label} at 1.00×.</p>']
     for i, ((row, _), ratio) in enumerate(zip(runs, ratios)):
-        name = escape(row["experiment_name"])
+        name = display_name(row)
         color = COLORS[i % len(COLORS)]
         bars.append(f"""
         <div class="bar-row">
@@ -94,7 +102,7 @@ def repetition_plot(runs):
                f'<text x="{(left + right) / 2}" y="278" text-anchor="middle">Repetition</text>')
     legend = []
     for i, (row, samples) in enumerate(runs):
-        name = escape(row["experiment_name"])
+        name = display_name(row)
         color = COLORS[i % len(COLORS)]
         coords = [(x(j), y(ns / 1e6)) for j, ns in enumerate(samples)]
         points = " ".join(f"{px:.2f},{py:.2f}" for px, py in coords)
@@ -111,7 +119,7 @@ def repetition_plot(runs):
 
 
 def exact_samples(runs):
-    names = "".join(f'<th scope="col">{escape(row["experiment_name"])}</th>' for row, _ in runs)
+    names = "".join(f'<th scope="col">{display_name(row)}</th>' for row, _ in runs)
     samples = [values for _, values in runs]
     body = []
     for i, values in enumerate(zip(*samples), 1):
@@ -122,6 +130,32 @@ def exact_samples(runs):
             f'<tbody>{"".join(body)}</tbody></table></div></details>')
 
 
+
+def retention_table(runs, groups, objects, survivors):
+    if not groups:
+        return ""
+    rows = []
+    for row, _ in runs:
+        reserved = row["retained_reserved_bytes"]
+        capacity = f"{reserved:,.0f}" if reserved is not None else "Unavailable"
+        live = row["retained_live_bytes"]
+        ratio = f"{reserved / live:,.1f}×" if reserved is not None and live else "—"
+        rows.append(
+            f'<tr><th scope="row">{display_name(row)}</th>'
+            f'<td>{row["retained_live_objects"]:,}</td><td>{row["retained_live_bytes"]:,}</td>'
+            f'<td>{capacity}</td><td>{ratio}</td></tr>'
+        )
+    return f"""
+    <h3>Memory after partial cleanup</h3>
+    <p class="hint">{groups:,} groups · {objects:,} objects at peak per group ·
+    {survivors:,} survivors per group. The checkpoint is taken before the final releases.
+    Reserved bytes are allocator-reported capacity. Unavailable means the allocator
+    does not report capacity at this checkpoint.</p>
+    <div class="scroll"><table><thead><tr><th scope="col">Allocator</th>
+      <th scope="col">Live objects</th><th scope="col">Live requested bytes</th>
+      <th scope="col">Retained reserved bytes (median)</th><th scope="col">Reserved ÷ live</th>
+    </tr></thead><tbody>{"".join(rows)}</tbody></table></div>"""
+
 def write_report(path, results, config):
     """Compare only scenarios that share the same workload and run settings."""
     scenarios = {scenario["name"]: scenario for scenario in config["scenarios"]}
@@ -129,31 +163,34 @@ def write_report(path, results, config):
     for row, samples in results:
         scenario = scenarios[row["experiment_name"]]
         key = (scenario["workload"], scenario["lifetime"], row["seed"],
-               row["warmup_iterations"], row["measured_repetitions"])
+               row["warmup_iterations"], row["measured_repetitions"],
+               scenario.get("retention_groups", 0), scenario.get("survivors_per_group", 0))
         groups[key].append((row, samples))
 
     sections = []
-    for (workload, lifetime, seed, warmup, reps), runs in groups.items():
+    for (workload, lifetime, seed, warmup, reps, count, survivors), runs in groups.items():
         profile = config["workload_profiles"][workload]
         settings = " · ".join(f"{escape(key.replace('_', ' '))} {escape(str(value))}"
-                              for key, value in profile.items())
+                              for key, value in profile.items() if not count or key in ("size_min", "size_max"))
         sections.append(f"""
         <section class="card">
           <h2>{escape(workload)} / {escape(lifetime)}</h2>
           <p class="meta">Seed {escape(seed)} · {escape(warmup)} warmups · {escape(reps)} repetitions</p>
           <p class="meta">{settings}</p>
-          <h3>Median relative to malloc</h3>
-          {median_bars(runs)}
+          <h3>Median relative to the baseline</h3>
+          {median_bars(runs, config.get("comparison_baseline"))}
           <div class="plot">
             <h3>All measured repetitions</h3>
             {repetition_plot(runs)}
           </div>
+          {retention_table(runs, count, profile["operation_count"], survivors)}
           {exact_samples(runs)}
         </section>""")
 
     metadata = results[0][0]
     environment = " · ".join(escape(metadata[key]) for key in ("os_name", "cpu_model", "build_type"))
-    path.write_text(f"""<!doctype html>
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(f"""<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -166,9 +203,11 @@ def write_report(path, results, config):
   <h1>Allocator benchmark</h1>
   <p class="meta">{environment} · {len(results)} valid scenarios</p>
   <p>Timings cover replay of the precomputed Steady operations. Warmup, RampUp
-     and BulkReclaim are outside the measured interval.</p>
+     and BulkReclaim are outside the measured interval. Group retention charts
+     time the allocation pass and report a separate memory checkpoint.</p>
 </header>
 <main>{"".join(sections)}</main>
 </body>
 </html>
 """, encoding="utf-8")
+    temporary.replace(path)

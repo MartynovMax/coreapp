@@ -69,6 +69,10 @@ struct AllocBenchConfig {
     u32 poolBlockSize  = 0;
     u32 poolBlockCount = 0;
 
+    // Zero groups selects the usual phase-based workload.
+    u32 retentionGroups = 0;
+    u32 survivorsPerGroup = 0;
+
     [[nodiscard]] constexpr u64 PoolCapacity() const noexcept {
         if (poolBlockCount) return poolBlockCount;
         if (lifetime != LifetimeModel::LongLived) return static_cast<u64>(maxLiveObjects) + 512;
@@ -86,6 +90,7 @@ struct AllocBenchConfig {
 // ----------------------------------------------------------------------------
 
 class LifetimeTracker;
+IExperiment* CreateGroupRetentionExperiment(const AllocBenchConfig& config);
 
 class AllocBenchExperiment final : public IExperiment {
 public:
@@ -202,6 +207,10 @@ inline constexpr u32 ComputeAllocBenchParamsHash(const AllocBenchConfig& cfg) no
         mix(cfg.poolBlockSize ? cfg.poolBlockSize : cfg.sizeMax);
         mix(static_cast<u32>(cfg.PoolCapacity()));
         mix(static_cast<u32>(cfg.PoolCapacity() >> 32));
+    }
+    if (cfg.retentionGroups) {
+        mix(cfg.retentionGroups);
+        mix(cfg.survivorsPerGroup);
     }
     // Encode allocFreeRatio as fixed-point (4 decimal places) to avoid FP reinterpret_cast
     mix(static_cast<u32>(cfg.allocFreeRatio * 10000.0f + 0.5f));

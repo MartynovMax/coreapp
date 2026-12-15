@@ -41,6 +41,11 @@ struct PhaseCompletePayload {
     u64 durationNs;
     u64 replayDurationNs;
     u64 replayFailures;
+    u64 retentionGroups;
+    u64 retainedLiveCount;
+    u64 retainedLiveBytes;
+    u64 retainedReservedBytes;
+    bool hasRetainedReservedBytes;
     u64 rssBefore;
     u64 rssAfter;
     u64 allocCount;

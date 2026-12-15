@@ -89,6 +89,17 @@ void JsonlTimeSeriesWriter::WriteEventRecord(const Event& event) noexcept {
                             static_cast<unsigned long long>(p.rssAfter));
                 }
             }
+            if (const auto& p = event.data.phaseComplete; p.retentionGroups) {
+                fprintf(_file, "\"retention_groups\":%llu,\"retained_live_count\":%llu,"
+                               "\"retained_live_bytes\":%llu,\"retained_reserved_bytes\":",
+                        static_cast<unsigned long long>(p.retentionGroups),
+                        static_cast<unsigned long long>(p.retainedLiveCount),
+                        static_cast<unsigned long long>(p.retainedLiveBytes));
+                if (p.hasRetainedReservedBytes)
+                    fprintf(_file, "%llu,", static_cast<unsigned long long>(p.retainedReservedBytes));
+                else
+                    fprintf(_file, "null,");
+            }
             fprintf(_file, "\"alloc_count\":%llu,",
                     static_cast<unsigned long long>(event.data.phaseComplete.allocCount));
             fprintf(_file, "\"free_count\":%llu,",

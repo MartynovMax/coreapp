@@ -1,6 +1,5 @@
 // Example adapter for a block that serves one group of fixed-size objects.
-// In a copy of the template, switch CMakeLists.txt to this file and run the
-// launcher with --config pointing to grouped_scenarios.json.
+// Pick Grouped example in the configurator or pass --grouped-example to the launcher.
 
 #include "benchmarks/experiments/external_allocator.hpp"
 

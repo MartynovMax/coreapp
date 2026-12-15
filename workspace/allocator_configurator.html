@@ -15,7 +15,14 @@ h1 { font-size: clamp(2rem, 6vw, 3.2rem); line-height: 1.08; margin: 0; }
 h2 { font-size: 1.2rem; margin: 0 0 1rem; }
 p { margin: .65rem 0; }
 .lead, small, .hint { color: var(--muted); }
-.path { overflow-wrap: anywhere; font-size: .88rem; }
+.allocator-row { border: 1px solid var(--line); border-radius: .55rem; padding: .8rem; margin: .7rem 0; }
+.row-title { display: flex; justify-content: space-between; align-items: center; gap: .6rem; margin-bottom: .6rem; }
+.row-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+.row-title button { padding: .2rem .5rem; }
+.path-picker { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: .4rem; align-items: end; }
+.path-picker button { padding: .46rem .65rem; }
+.picker-notice { color: #952f25; margin: 0; }
+#allocatorHint { min-height: 1.5em; }
 .card { background: white; border: 1px solid var(--line); border-radius: .8rem;
         padding: clamp(1rem, 3vw, 1.5rem); margin-top: 1rem; min-width: 0; }
 .presets { margin-top: 1.5rem; }
@@ -45,10 +52,25 @@ button:disabled { cursor: default; opacity: .55; }
 <body>
 <main>
   <h1>Configure an allocator experiment</h1>
-  <p class="lead">Compare your adapter with <code>malloc</code> on the same workload.</p>
-  <p class="path hint">Adapter <code>__ADAPTER_PATH__</code></p>
+  <p class="lead">Compare built-in and custom allocators on the same workload.</p>
 
-  <form id="experiment">
+  <section class="card" id="latestResults" hidden>
+    <h2>Latest completed run</h2>
+    <p class="hint" id="latestRunId"></p>
+    <div class="action">
+      <a class="button primary" id="latestReport" target="_blank" rel="noopener">Open report</a>
+      <a class="button" id="latestCsv">Download CSV</a>
+    </div>
+  </section>
+
+  <form id="experiment" data-adapter="__ADAPTER_PATH__" data-project="__PROJECT_PATH__">
+    <section class="card">
+      <h2>Allocators</h2>
+      <p class="hint">The first allocator is the baseline. Each allocator runs the same workload.</p>
+      <div id="allocators"></div>
+      <button type="button" id="addAllocator">Add allocator</button>
+      <p id="allocatorHint" class="hint"></p>
+    </section>
     <section class="card presets">
       <h2>Start with a workload</h2>
       <label for="preset">Preset</label>
@@ -58,6 +80,13 @@ button:disabled { cursor: default; opacity: .55; }
         <option value="queue">Queue buffers · FIFO</option>
         <option value="nested">Temporary allocations · LIFO</option>
         <option value="grouped">Objects freed as a group</option>
+        <optgroup label="Request groups · memory after partial cleanup">
+          <option value="one_survivor">One survivor per group</option>
+          <option value="all_released">No survivors · release every request</option>
+          <option value="few_survivors">Several survivors · deferred cleanup</option>
+          <option value="burst_survivors">Burst of small groups · one survivor each</option>
+          <option value="large_survivors">Few large groups · one survivor each</option>
+        </optgroup>
       </select>
       <p id="presetHint" class="hint"></p>
       <small>Presets model common patterns with synthetic workloads. Edit any setting below.</small>
@@ -81,11 +110,17 @@ button:disabled { cursor: default; opacity: .55; }
           <label>Maximum request (bytes)
             <input name="size_max" type="number" min="1" max="4294967295" required>
           </label>
-          <label>Steady operations
+          <label><span id="operationLabel">Steady operations</span>
             <input name="operation_count" type="number" min="1" max="9007199254740991" required>
           </label>
           <label id="liveLabel"><span>Live-object limit</span>
             <input name="max_live_objects" type="number" min="1" max="2147483647" required>
+          </label>
+          <label class="retention-field" hidden>Groups per repetition
+            <input name="retention_groups" type="number" min="1" max="4294967295" required disabled>
+          </label>
+          <label class="retention-field" hidden>Survivors per group
+            <input name="survivors_per_group" type="number" min="0" max="4294967295" required disabled>
           </label>
           <label class="wide">Allocation probability before live-object constraints (%)
             <input name="alloc_free_ratio" type="number" min="0" max="100" step="0.01" required>
@@ -118,10 +153,53 @@ button:disabled { cursor: default; opacity: .55; }
   <section class="card" id="runPanel" hidden>
     <h2>Run status</h2>
     <p id="status" role="status"></p>
-    <a class="button" id="report" href="/report" target="_blank" rel="noopener" hidden>Open report</a>
+    <div class="action" id="runResults" hidden>
+      <a class="button primary" id="report" href="/report" target="_blank" rel="noopener">Open report</a>
+      <a class="button" href="/comparison.csv">Download CSV</a>
+    </div>
     <pre class="log" id="log" tabindex="0" aria-label="Experiment log"></pre>
   </section>
 </main>
+<template id="allocatorTemplate">
+  <section class="allocator-row">
+    <div class="row-title">
+      <strong class="row-heading"></strong>
+      <div class="row-actions">
+        <button class="make-baseline" type="button">Set baseline</button>
+        <button class="remove" type="button">Remove</button>
+      </div>
+    </div>
+    <div class="fields">
+      <label>Allocator
+        <select class="allocator-kind">
+          <option value="malloc">malloc</option>
+          <option value="pool_allocator">Fixed-size pool</option>
+          <option value="segregated_list">Segregated list</option>
+          <option value="monotonic_arena">Monotonic arena</option>
+          <option value="grouped">Grouped example</option>
+          <option value="starter">Starter adapter</option>
+          <option value="custom">Custom adapter</option>
+        </select>
+      </label>
+      <label>Label in the report (optional)
+        <input class="allocator-label" type="text" maxlength="80">
+      </label>
+      <div class="custom-path path-picker wide" hidden>
+        <label>Adapter directory
+          <input class="adapter-path" type="text" placeholder="Path to the folder with CMakeLists.txt">
+        </label>
+        <button type="button" data-picker="adapter" aria-label="Browse for adapter directory">Browse…</button>
+      </div>
+      <div class="custom-path path-picker wide" hidden>
+        <label><span class="project-label">Project checkout (if required by the adapter)</span>
+          <input class="project-path" type="text" placeholder="Root folder of the allocator’s source project">
+        </label>
+        <button type="button" data-picker="project" aria-label="Browse for project checkout">Browse…</button>
+      </div>
+      <p class="picker-notice wide" role="alert" hidden></p>
+    </div>
+  </section>
+</template>
 <script>
 "use strict";
 
@@ -140,44 +218,211 @@ const presets = {
   grouped: ["long_lived", 32, 32, 100000, 1000, 100,
             "Objects accumulate until cleanup. Use a compatible adapter, such as the grouped example."],
 };
+const retentionPresets = {
+  one_survivor: [24, 512, 1, "Release every object except one in each group."],
+  all_released: [24, 512, 0, "Release all objects before the memory checkpoint."],
+  few_survivors: [24, 512, 16, "Keep a small set of response or deferred-work objects in each group."],
+  burst_survivors: [96, 128, 1, "Keep one object per group after a burst of many small requests."],
+  large_survivors: [8, 4096, 1, "Keep one object per group after a few large requests."],
+};
+const isRetention = () => Object.prototype.hasOwnProperty.call(retentionPresets, byId("preset").value);
+const allocatorRows = () => [...byId("allocators").children];
+const MAX_SCENARIOS = 256;
+
+function refreshAllocators() {
+  const rows = allocatorRows();
+  const kinds = rows.map(row => row.querySelector(".allocator-kind").value);
+  rows.forEach((row, index) => {
+    row.querySelector(".row-heading").textContent = index === 0 ? "Baseline" : `Allocator ${index + 1}`;
+    row.querySelector(".remove").disabled = rows.length <= 2;
+    row.querySelector(".make-baseline").hidden = index === 0;
+    const custom = kinds[index] === "custom";
+    row.querySelectorAll(".custom-path").forEach(label => { label.hidden = !custom; });
+    row.querySelector(".adapter-path").required = custom;
+    row.querySelector(".project-path").disabled = !custom;
+    if (!custom) row.querySelector(".picker-notice").hidden = true;
+  });
+  byId("addAllocator").disabled = rows.length >= MAX_SCENARIOS;
+
+  const retention = isRetention();
+  const grouped = kinds.includes("grouped");
+  const declared = rows.filter((_, index) => kinds[index] === "custom")
+                       .map(row => row.requiredWorkload || {});
+  const sizes = [...new Set([
+    ...(grouped ? [32] : []),
+    ...declared.flatMap(rule => rule.size_bytes === undefined ? [] : [rule.size_bytes]),
+  ])];
+  const lifetimes = [...new Set([
+    ...(retention || grouped || kinds.includes("monotonic_arena") ? ["long_lived"] : []),
+    ...declared.flatMap(rule => rule.lifetime === undefined ? [] : [rule.lifetime]),
+  ])];
+  const fixed = retention || sizes.length === 1 || kinds.includes("pool_allocator");
+  field("lifetime").disabled = lifetimes.length === 1;
+  field("size_min").disabled = sizes.length === 1;
+  field("size_max").disabled = fixed;
+  if (sizes.length === 1) field("size_min").value = sizes[0];
+  if (fixed) field("size_max").value = field("size_min").value;
+  if (lifetimes.length === 1) field("lifetime").value = lifetimes[0];
+  const unsupported = retention && kinds.some(kind =>
+    !["malloc", "starter", "grouped", "custom"].includes(kind));
+  const conflict = sizes.length > 1 || lifetimes.length > 1;
+  byId("allocatorHint").textContent = conflict
+    ? "Selected allocators have incompatible workload requirements. Change the selection."
+    : unsupported ? "For retention, choose malloc, the grouped example, or a per-object adapter."
+    : [sizes.length === 1 ? `Selected allocators require ${sizes[0]}-byte requests.`
+         : fixed ? "The pool uses equally sized requests." : "",
+       lifetimes.length === 1 ? `Selected allocators require the ${lifetimes[0]} lifetime.` : "",
+       kinds.includes("custom") ? "Use adapters you trust. Running one builds and executes its code." : ""]
+      .filter(Boolean).join(" ");
+  updateHints();
+}
+
+async function checkAdapter(row) {
+  const value = row.querySelector(".adapter-path").value;
+  const project = row.querySelector(".project-path");
+  const label = row.querySelector(".project-label");
+  const notice = row.querySelector(".picker-notice");
+  const current = () => row.querySelector(".allocator-kind").value === "custom"
+                        && row.querySelector(".adapter-path").value === value;
+  project.required = false;
+  row.requiredWorkload = {};
+  refreshAllocators();
+  label.textContent = "Project checkout (if required by the adapter)";
+  notice.hidden = true;
+  if (!current() || !value.trim()) return;
+  try {
+    const info = await post("/api/adapter-info", {path: value});
+    if (!current()) return;
+    project.required = info.requires_project_root;
+    row.requiredWorkload = info.required_workload;
+    refreshAllocators();
+    if (project.required) label.textContent = "Project checkout (required)";
+  } catch (error) {
+    if (!current()) return;
+    notice.textContent = error.message;
+    notice.hidden = false;
+  }
+}
+
+async function pickDirectory(button, row) {
+  const kind = button.dataset.picker;
+  const notice = row.querySelector(".picker-notice");
+  const input = row.querySelector(kind === "adapter" ? ".adapter-path" : ".project-path");
+  notice.hidden = true;
+  button.disabled = true;
+  try {
+    const result = await post("/api/pick-directory", {kind});
+    if (result.path !== null) {
+      input.value = result.path;
+      if (kind === "adapter") await checkAdapter(row);
+    }
+  } catch (error) {
+    notice.textContent = error.message;
+    notice.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function addAllocator(kind, adapter = "", project = "") {
+  const row = byId("allocatorTemplate").content.firstElementChild.cloneNode(true);
+  const select = row.querySelector(".allocator-kind");
+  select.value = kind;
+  row.querySelector(".adapter-path").value = adapter;
+  row.querySelector(".project-path").value = project;
+  select.addEventListener("change", () => {
+    refreshAllocators();
+    checkAdapter(row);
+  });
+  row.querySelector(".adapter-path").addEventListener("change", () => checkAdapter(row));
+  row.querySelectorAll("[data-picker]").forEach(button => {
+    button.addEventListener("click", () => pickDirectory(button, row));
+  });
+  row.querySelector(".make-baseline").addEventListener("click", () => {
+    byId("allocators").prepend(row);
+    refreshAllocators();
+  });
+  row.querySelector(".remove").addEventListener("click", () => {
+    row.remove();
+    refreshAllocators();
+  });
+  byId("allocators").append(row);
+  refreshAllocators();
+  if (kind === "custom" && adapter) checkAdapter(row);
+}
+
 const workloadKeys = ["lifetime", "size_min", "size_max",
                       "operation_count", "max_live_objects", "alloc_free_ratio"];
 
 function updateHints() {
+  const retention = isRetention();
   const grouped = field("lifetime").value === "long_lived";
+  byId("operationLabel").textContent = retention ? "Objects per group" : "Steady operations";
+  byId("liveLabel").hidden = retention;
+  field("max_live_objects").disabled = retention;
+  document.querySelectorAll(".retention-field").forEach(label => {
+    label.hidden = !retention;
+    label.querySelector("input").disabled = !retention;
+  });
   field("alloc_free_ratio").disabled = grouped;
   field("alloc_free_ratio").closest("label").hidden = grouped;
   byId("liveLabel").querySelector("span").textContent =
     grouped ? "RampUp objects" : "Live-object limit";
-  byId("workloadHint").textContent = grouped
+  byId("workloadHint").textContent = retention
+    ? "Each group has its own adapter instance. Memory is sampled after partial cleanup, then the survivors are freed."
+    : grouped
     ? "All Steady operations allocate. Capacity must cover RampUp objects plus Steady operations."
     : "The live-object limit can force frees even when the probability favors allocation.";
 }
 
 function setPreset() {
-  const preset = presets[byId("preset").value];
-  workloadKeys.forEach((name, i) => { field(name).value = preset[i]; });
-  byId("presetHint").textContent = preset[6];
-  updateHints();
+  const key = byId("preset").value;
+  if (isRetention()) {
+    const [groups, objects, survivors, hint] = retentionPresets[key];
+    ["long_lived", 32, 32, objects, 1, 100].forEach((value, i) => {
+      field(workloadKeys[i]).value = value;
+    });
+    field("retention_groups").value = groups;
+    field("survivors_per_group").value = survivors;
+    byId("presetHint").textContent = hint;
+  } else {
+    const preset = presets[key];
+    workloadKeys.forEach((name, i) => { field(name).value = preset[i]; });
+    byId("presetHint").textContent = preset[6];
+  }
+  refreshAllocators();
 }
 
 function settings() {
-  const config = {lifetime: field("lifetime").value};
+  const config = {
+    lifetime: field("lifetime").value,
+    mode: isRetention() ? "retention" : "steady",
+    allocators: allocatorRows().map(row => ({
+      kind: row.querySelector(".allocator-kind").value,
+      label: row.querySelector(".allocator-label").value,
+      adapter_path: row.querySelector(".adapter-path").value,
+      project_root: row.querySelector(".project-path").value,
+    })),
+  };
   for (const name of [...workloadKeys.slice(1), "warmup", "repetitions", "seed"]) {
     config[name] = field(name).valueAsNumber;
+  }
+  if (isRetention()) {
+    config.retention_groups = field("retention_groups").valueAsNumber;
+    config.survivors_per_group = field("survivors_per_group").valueAsNumber;
   }
   config.alloc_free_ratio = config.lifetime === "long_lived" ? 1 : config.alloc_free_ratio / 100;
   return config;
 }
 
-async function post(path) {
+async function post(path, data = settings()) {
   const response = await fetch(path, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       "X-CoreApp-Token": document.querySelector('meta[name="coreapp-token"]').content,
     },
-    body: JSON.stringify(settings()),
+    body: JSON.stringify(data),
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
@@ -190,6 +435,23 @@ function handleError(error) {
   byId("notice").textContent = error.message;
 }
 
+async function refreshLatest() {
+  try {
+    const response = await fetch("/api/latest");
+    if (!response.ok) return;
+    const {run} = await response.json();
+    byId("latestResults").hidden = !run;
+    if (!run) return;
+    const base = "/results/" + encodeURIComponent(run);
+    byId("latestRunId").textContent = run;
+    byId("latestReport").href = base + "/report.html";
+    byId("latestCsv").href = base + "/comparison.csv";
+  } catch {
+    // Status polling reports a server outage in the main form.
+  }
+}
+
+let runStatus;
 async function refresh() {
   try {
     const response = await fetch("/api/status");
@@ -197,7 +459,9 @@ async function refresh() {
     const state = await response.json();
     byId("run").disabled = state.status === "running";
     byId("runPanel").hidden = state.status === "idle";
-    byId("report").hidden = !state.report;
+    byId("runResults").hidden = !state.report;
+    if (state.status === "complete" && runStatus !== "complete") refreshLatest();
+    runStatus = state.status;
     byId("status").textContent = {
       running: "Building and running the experiment…",
       complete: "Run complete. The report and CSV are in the results directory.",
@@ -246,10 +510,16 @@ byId("download").addEventListener("click", async () => {
 });
 
 byId("preset").addEventListener("change", setPreset);
+byId("addAllocator").addEventListener("click", () => addAllocator("custom"));
+field("size_min").addEventListener("input", refreshAllocators);
+addAllocator("malloc");
+addAllocator(form.dataset.adapter ? "custom" : "segregated_list", form.dataset.adapter, form.dataset.project);
 field("lifetime").addEventListener("change", updateHints);
 setPreset();
 refresh();
+refreshLatest();
 setInterval(refresh, 1200);
+setInterval(refreshLatest, 5000);
 </script>
 </body>
 </html>

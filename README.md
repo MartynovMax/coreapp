@@ -54,4 +54,13 @@ For the full CLI, see the [benchmark guide](benchmarks/README.md). For report ge
 
 ## Benchmark your allocator
 
-Use the [external adapter template](workspace/allocator_adapter/README.md) to compare an allocator from a neighboring project with the runtime heap.
+Open the experiment configurator by double-clicking
+[run_configurator.command](run_configurator.command) on macOS or
+[run_configurator.bat](run_configurator.bat) on Windows. The launchers use
+Python 3.8 or later and open the form in your default browser.
+
+Use the [copyable adapter template](workspace/allocator_adapter/README.md) to
+connect an allocator from a neighboring project. The
+[full integration guide](benchmarks/docs/external_allocator_guide.md) covers
+selecting multiple allocators, choosing a baseline, using presets and reading
+the timing and memory reports.

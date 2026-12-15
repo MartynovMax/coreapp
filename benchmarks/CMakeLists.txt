@@ -148,6 +148,8 @@ if(BENCHMARK_TEST_SOURCES)
 endif()
 
 set(COREAPP_ALLOCATOR_ADAPTER "" CACHE PATH "Directory providing coreapp_allocator_adapter")
+set(COREAPP_ALLOCATOR_PROJECT "" CACHE PATH "Optional checkout used by the adapter")
+option(COREAPP_GROUPED_EXAMPLE "Select the grouped source in the bundled adapter" OFF)
 if(COREAPP_ALLOCATOR_ADAPTER)
     if(NOT EXISTS "${COREAPP_ALLOCATOR_ADAPTER}/CMakeLists.txt")
         message(FATAL_ERROR "COREAPP_ALLOCATOR_ADAPTER must point to an adapter directory with CMakeLists.txt")
@@ -164,6 +166,7 @@ if(COREAPP_ALLOCATOR_ADAPTER)
             target_link_libraries(${target} PRIVATE coreapp_allocator_adapter)
         endif()
     endforeach()
-    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/coreapp-runner-$<CONFIG>.txt"
-        CONTENT "$<TARGET_FILE:coreapp_benchmarks>\n")
 endif()
+
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/coreapp-runner-$<CONFIG>.txt"
+    CONTENT "$<TARGET_FILE:coreapp_benchmarks>\n")

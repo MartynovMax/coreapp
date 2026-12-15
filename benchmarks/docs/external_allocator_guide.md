@@ -182,8 +182,8 @@ metadata in mind.
 
 The template folder also contains a [commented grouped allocator](../../workspace/allocator_adapter/grouped_allocator.cpp)
 and its [comparison config](../../workspace/allocator_adapter/grouped_scenarios.json).
-Switch the source file on the adapter target and pass the config with
-`--config` to run it.
+Select **Grouped example** in the configurator or run
+`python3 workspace/run_allocator.py --grouped-example`.
 
 ## 4. Connect your build dependencies
 
@@ -239,20 +239,117 @@ the adapter target.
 
 ## 5. Configure the workload
 
-To configure a single adapter-versus-`malloc` comparison in your browser,
-launch the local configurator from the CoreApp checkout:
+Double-click [run_configurator.command](../../run_configurator.command)
+on macOS or [run_configurator.bat](../../run_configurator.bat) on Windows.
+From a terminal, including on Linux, run:
 
 ```sh
-python3 workspace/configure_allocator.py --adapter "../my-allocator-adapter"
+python3 workspace/configure_allocator.py
 ```
 
-Pass `--project-root "../my-project"` if the adapter depends on another
-checkout. On Windows, use `py -3` instead of `python3`. Choose a preset,
-check that its size range and lifetime match your adapter, then select
-**Run experiment**. The launcher builds the benchmark and shows its progress.
-Use **Open report** once the run completes. **Download JSON** saves a
-configuration that you can use later with `run_allocator.py --config`.
-Press Ctrl+C in the terminal to stop the local configurator.
+The Python launcher opens a local browser page. CMake runs when you click
+**Run experiment**. Use **Add allocator** to compare built-in allocators, bundled examples and
+custom adapters in one run. For a custom adapter, click **Browse…** on macOS
+or Windows and select the folder containing its `CMakeLists.txt`. If it uses
+the project's checkout, select that folder under **Project checkout**. You can
+also type or paste either path.
+
+If the project checkout is required, place a `coreapp-adapter.json` file
+beside the adapter's `CMakeLists.txt` with this content:
+
+```json
+{
+  "requires_project_root": true
+}
+```
+
+The configurator marks **Project checkout** as required for that adapter and
+checks it before starting CMake. Adapters without this declaration can still
+accept a checkout path. To declare a fixed request size or lifetime as well,
+add a `required_workload` object. For example, use
+`"required_workload": {"size_bytes": 32, "lifetime": "long_lived"}`.
+The form applies these requirements to the shared workload.
+
+Choose the comparison reference with **Set baseline**, then set a workload
+that all the selected allocators support and select **Run experiment**.
+The configurator builds distinct adapters separately and gives each one the
+same workload. An optional label helps distinguish them in the report.
+The first allocator starts as the baseline. You can compare two or more
+custom adapters without including `malloc`. Use **Open report** or
+**Download CSV** in the run status.
+**Latest completed run** at the top also links to the most recent finished
+result after you reopen the configurator.
+
+**Download JSON** saves settings and local adapter paths. To replay a trusted
+configuration with custom adapter paths, use:
+
+```sh
+python3 workspace/run_allocator.py --config "experiment.json" --use-config-adapters
+```
+
+Use `py -3` in place of `python3` on Windows. Keep downloaded configurations
+with local checkout paths private when appropriate. Press Ctrl+C in the
+terminal to stop the local configurator.
+
+### Choose a preset and repetition count
+
+The ordinary presets provide starting values for synthetic workloads:
+
+| Preset | Request size | Lifetime | Steady operations | RampUp objects or live-set cap |
+| --- | --- | --- | --- | --- |
+| Small objects · random reuse | 32 bytes | Random release | 100,000 | 1,000 |
+| Mixed sizes · random reuse | 16–512 bytes | Random release | 100,000 | 1,000 |
+| Queue buffers · FIFO | 64–256 bytes | Oldest live object first | 150,000 | 500 |
+| Temporary allocations · LIFO | 32–256 bytes | Newest live object first | 100,000 | 500 |
+| Objects freed as a group | 32 bytes | Retain until cleanup | 100,000 | 1,000 |
+
+The form starts with three warmups, 30 measured repetitions and seed 42.
+Warmups are excluded from reported timing statistics. Measured repetitions
+range from 5 to 1024. The runner requires at least five for a valid result
+under its default settings, and its timer stores at most 1024 per scenario.
+Use the same count and seed for all allocators in a comparison.
+
+### Measure memory retained by request groups
+
+These presets model request-local allocations that are mostly freed while a
+small response or deferred-work object remains live. All use 32-byte objects
+by default. Object size, group count and survivor count are editable.
+
+| Preset | Groups per repetition | Objects per group | Survivors per group |
+| --- | ---: | ---: | ---: |
+| One survivor per group | 24 | 512 | 1 |
+| No survivors · release every request | 24 | 512 | 0 |
+| Several survivors · deferred cleanup | 24 | 512 | 16 |
+| Burst of small groups · one survivor each | 96 | 128 | 1 |
+| Few large groups · one survivor each | 8 | 4,096 | 1 |
+
+These are synthetic single-threaded workloads. Group count controls how many
+groups coexist in the harness. The burst preset uses more simultaneous live
+groups within that same single thread.
+
+Use `malloc`, the bundled grouped example, or an adapter that can create
+independent instances and release objects individually. Each group gets a
+fresh adapter instance. The runner allocates all groups, frees all except
+the configured survivors, samples live requested bytes and reserved capacity,
+then frees the survivors. Construction of the adapter and measurement
+bookkeeping are outside the timed allocation pass.
+
+The report and `comparison.csv` show the checkpoint separately. Reserved
+capacity is reported only when the adapter exposes it through
+`ReservedBytes()`. A blank CSV cell or **Unavailable** in HTML means the
+capacity is unknown. In particular, the C runtime baseline does not expose
+how much memory its heap holds at this point. A reported zero after all
+objects are freed means zero reported reserved bytes. This measurement
+describes allocator-reported capacity at a checkpoint, with no inserted wait.
+It gives neither a process resident-memory measurement nor the time a
+production request would retain the block.
+
+To define the same mode in JSON, set `retention_groups` and
+`survivors_per_group` on each scenario. Use fixed request sizes and set the
+lifetime to `long_lived`. In this mode the workload's `operation_count` is
+the number of objects **per group**. Keep a positive value for
+`max_live_objects` to satisfy the config schema. The retention mode starts
+each group empty and does not use that field as a live-set cap.
 
 ### Configure a workload by hand
 
@@ -329,8 +426,9 @@ its path. Run `python3 workspace/run_allocator.py --help` to list the options.
 ## 7. Read the results
 
 Open the directory printed after `Results:`. Start with `report.html`. It
-opens offline and compares the median Steady replay time with `malloc` when
-there is one matching baseline. A result of 0.80× took 80% of the baseline
+opens offline and shows the median Steady replay time relative to the
+selected baseline, or to `malloc` when the configuration leaves it unset.
+A result of 0.80× took 80% of the baseline
 time. The repetition plot shows every measured replay. Comparisons are grouped
 by workload, lifetime, seed, warmup count and repetition count.
 
@@ -346,21 +444,28 @@ The directory contains:
 | `scenarios.json` | Copy of the scenario configuration used for the run |
 
 First check `status=valid`, `failed_alloc_count=0` and the expected number of
-measured repetitions for both rows. Confirm that object counts and requested
-byte totals match across the baseline and external scenario.
+measured repetitions for all rows. Confirm that object counts and requested
+byte totals match across comparable scenarios. A ratio of 0.73× corresponds
+to 27% less time. The line plot places the repetitions in order, so isolated
+spikes and changes over the run are visible. Open **All replay samples in
+nanoseconds** for exact values when the points are crowded.
 
 | Metric | How to use it |
 | --- | --- |
 | `replay_median_ns` | Median duration of the precomputed Steady operations. The measured loop calls the allocator, touches one byte on success and tracks pointers in preallocated slots. |
-| `repetition_median_ns` | Median duration of the instrumented Steady phase. Includes the workload generator and tracking. |
-| `repetition_p95_ns` | Upper tail of the instrumented Steady repetition durations. |
-| `reserved_bytes` | Reported capacity when the allocator provides it. |
+| `repetition_median_ns` | Median duration of Steady. The ordinary instrumented phase includes workload generation and tracking. In retention mode this is the timed allocation pass. |
+| `repetition_p95_ns` | 95th percentile of Steady repetition durations. This statistic describes the sampled phase, rather than individual allocation calls. |
+| `reserved_bytes` | Peak reported allocator capacity when available. |
+| `retained_live_objects` and `retained_live_bytes` | Survivors and their requested bytes at the retention checkpoint. |
+| `retained_reserved_bytes` | Median reported reserved bytes at that checkpoint. The HTML also shows reserved bytes divided by requested live bytes when both are available and live bytes are positive. |
 | `process_rss_before_bytes` and `process_rss_after_bytes` | Process-wide resident memory snapshots in the raw replay records, when available. |
 
 For an allocator with bulk release, also compare the `BulkReclaim`
 `PhaseComplete` events. Add RampUp, Steady and BulkReclaim durations within
-each repetition if the cost of the complete workload matters. The Steady
-metrics alone exclude setup and reclaim. See the
+each repetition to measure the total of those phases. Retention mode has no
+RampUp phase. Its BulkReclaim duration sums the two cleanup passes and excludes the memory
+checkpoint.
+Steady timing excludes setup and reclaim in both modes. See the
 [output format reference](../output/README.md) for the underlying fields.
 
 ## Troubleshooting
@@ -368,7 +473,10 @@ metrics alone exclude setup and reclaim. See the
 | Symptom | What to check |
 | --- | --- |
 | CMake or the compiler cannot be found | Check your PATH and install a C++20 toolchain. On Windows, try a Visual Studio Developer PowerShell. |
-| CMake cannot find the adapter | Pass the directory containing the copied `CMakeLists.txt` to `--adapter` and verify the target name. |
+| Double-click opens no browser | Keep the terminal window open. If it prints a loopback URL, open that URL manually. Otherwise check that Python 3.8 or later is available. |
+| CMake cannot find the adapter | In **Adapter directory**, choose the folder containing the copied `CMakeLists.txt`. Verify the target name `coreapp_allocator_adapter`. |
+| The adapter needs a project checkout | Fill **Project checkout** with the source repository root. The adapter can declare this field required in `coreapp-adapter.json`. |
+| A request exceeds 1024 measured repetitions | Use 1024 or fewer. Larger CLI runs can exceed the current timer's sample storage. |
 | A project header cannot be found or linking reports unresolved symbols | Check `--project-root`, project include directories, required defines, and the sources or libraries on the adapter target. |
 | The runner rejects a scenario at startup | Check the workload key and the message returned by `ValidateExternalAllocator`. Reset-only adapters require `long_lived`. |
 | The run reports allocation failures | Check size, alignment and capacity. For a long-lived workload, include both RampUp and Steady objects in your capacity calculation. |
