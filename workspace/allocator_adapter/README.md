@@ -20,12 +20,14 @@ py -3 workspace/run_allocator.py --adapter "../my-allocator-adapter"
 To open the configurator, double-click
 [run_configurator.command](../../run_configurator.command) on macOS or
 [run_configurator.bat](../../run_configurator.bat) on Windows from the
-CoreApp checkout. Use **Add allocator** to compare more than two entries.
+CoreApp checkout. On Linux, run [`./run_configurator.sh`](../../run_configurator.sh).
+Use **Add allocator** to compare more than two entries.
 You can choose a built-in allocator, the grouped example, the starter adapter
 or **Custom adapter**. For a custom adapter, click **Browse…** to select its
 folder containing `CMakeLists.txt`. Select the optional project checkout if
-the adapter needs it. On macOS and Windows, **Browse…** opens the system folder
-picker. You can also enter either path directly. Use **Set baseline** to choose the denominator for the report.
+the adapter needs it. On a Linux desktop, **Browse…** uses Zenity or KDialog
+when available. You can also enter either path directly. Use **Set baseline**
+to choose the denominator for the report.
 
 Choose a workload, then click **Run experiment**. Distinct adapters are built
 separately and run with the same settings. **Download JSON** saves the settings

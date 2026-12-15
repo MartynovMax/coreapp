@@ -241,18 +241,12 @@ the adapter target.
 
 Double-click [run_configurator.command](../../run_configurator.command)
 on macOS or [run_configurator.bat](../../run_configurator.bat) on Windows.
-From a terminal, including on Linux, run:
-
-```sh
-python3 workspace/configure_allocator.py
-```
-
-The Python launcher opens a local browser page. CMake runs when you click
-**Run experiment**. Use **Add allocator** to compare built-in allocators, bundled examples and
-custom adapters in one run. For a custom adapter, click **Browse…** on macOS
-or Windows and select the folder containing its `CMakeLists.txt`. If it uses
-the project's checkout, select that folder under **Project checkout**. You can
-also type or paste either path.
+For Linux, see [Launch from Linux](#launch-from-linux) below. The launcher
+opens a local browser page. CMake runs when you click **Run experiment**.
+Use **Add allocator** to compare built-in allocators, bundled examples and
+custom adapters in one run. For a custom adapter, choose the folder containing
+its `CMakeLists.txt`. If it uses the project's checkout, choose that folder
+under **Project checkout**.
 
 If the project checkout is required, place a `coreapp-adapter.json` file
 beside the adapter's `CMakeLists.txt` with this content:
@@ -290,6 +284,39 @@ python3 workspace/run_allocator.py --config "experiment.json" --use-config-adapt
 Use `py -3` in place of `python3` on Windows. Keep downloaded configurations
 with local checkout paths private when appropriate. Press Ctrl+C in the
 terminal to stop the local configurator.
+
+### Launch from Linux
+
+On a Linux desktop, run this from the CoreApp checkout:
+
+```sh
+./run_configurator.sh
+```
+
+If the browser does not open automatically, open the loopback URL printed
+in the terminal on the same machine. **Browse…** opens a folder picker when
+Zenity or KDialog is installed. You can also paste a path into either field.
+To open the form with your copied adapter already selected, run:
+
+```sh
+./run_configurator.sh --adapter "../my-allocator-adapter"
+```
+
+Add `--project-root "../my-project"` when the adapter needs the source
+checkout. Use quotation marks around paths that contain spaces.
+
+On a server without a graphical session, run the bundled grouped example
+directly:
+
+```sh
+python3 workspace/run_allocator.py --grouped-example
+```
+
+For your own adapter, pass `--adapter "../my-allocator-adapter"` instead of
+`--grouped-example`. You can also pass `--config` to select a workload file.
+The launcher prints the results directory. Copy `report.html` to a machine
+with a browser to view it offline. The `comparison.csv` and raw JSONL files
+are in that same directory.
 
 ### Choose a preset and repetition count
 

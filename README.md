@@ -56,8 +56,9 @@ For the full CLI, see the [benchmark guide](benchmarks/README.md). For report ge
 
 Open the experiment configurator by double-clicking
 [run_configurator.command](run_configurator.command) on macOS or
-[run_configurator.bat](run_configurator.bat) on Windows. The launchers use
-Python 3.8 or later and open the form in your default browser.
+[run_configurator.bat](run_configurator.bat) on Windows. On Linux, run
+[`./run_configurator.sh`](run_configurator.sh) from the checkout. The launchers use Python 3.8 or
+later and open the form in your default browser.
 
 Use the [copyable adapter template](workspace/allocator_adapter/README.md) to
 connect an allocator from a neighboring project. The

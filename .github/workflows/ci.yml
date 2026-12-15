@@ -222,3 +222,8 @@ jobs:
           build\benchmarks\Release\coreapp_benchmarks.exe --help
           build\benchmarks\Release\coreapp_benchmarks.exe
           build\benchmarks\Release\coreapp_benchmarks.exe --config=benchmarks/config/article1_matrix.json --filter=article1/malloc/random/fixed_small
+
+      - name: Test the Linux configurator and report
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: python3 workspace/tests/smoke_configurator.py --build-dir build

@@ -5,9 +5,11 @@ from collections import deque
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -258,6 +260,21 @@ class RunState:
 
 
 
+def linux_picker(prompt):
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        raise RuntimeError("No graphical session is available. Enter the path manually.")
+    zenity = shutil.which("zenity")
+    kdialog = shutil.which("kdialog")
+    if kdialog and "kde" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower():
+        return [kdialog, "--title", prompt, "--getexistingdirectory", str(ROOT)]
+    if zenity:
+        return [zenity, "--file-selection", "--directory", "--title", prompt,
+                "--filename", str(ROOT) + "/"]
+    if kdialog:
+        return [kdialog, "--title", prompt, "--getexistingdirectory", str(ROOT)]
+    raise RuntimeError("Install Zenity or KDialog to browse folders, or enter the path manually.")
+
+
 def choose_directory(kind):
     """Open the OS folder picker. Empty output represents cancellation."""
     prompts = {
@@ -268,6 +285,7 @@ def choose_directory(kind):
         raise ValueError("Unknown folder picker.")
     prompt = prompts[kind]
     options = {}
+    cancel_code = None
     if sys.platform == "darwin":
         # Prompts are fixed above. Escape quotes before embedding this text in AppleScript.
         title = json.dumps(prompt)
@@ -303,11 +321,16 @@ try {{
 """
         command = ["powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-Command", script]
         options["creationflags"] = subprocess.CREATE_NO_WINDOW
+    elif sys.platform.startswith("linux"):
+        command = linux_picker(prompt)
+        cancel_code = 1
     else:
-        raise RuntimeError("The folder picker is available on macOS and Windows. Enter the path manually.")
+        raise RuntimeError("No system folder picker is available. Enter the path manually.")
 
     result = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", **options)
     if result.returncode:
+        if result.returncode == cancel_code and not result.stdout.strip():
+            return None
         raise RuntimeError("The system could not open the folder picker. Enter the path manually.")
     selected = result.stdout.rstrip("\r\n")
     if not selected:
