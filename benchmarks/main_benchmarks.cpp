@@ -87,6 +87,7 @@ int main(int argc, char** argv) {
     // --config=<path>  is the single entry point for loading experiment matrices.
     // The JSON file's "run_prefix" field determines the output directory prefix
     // and experiment category.  CLI --run-prefix overrides it.
+    char runPrefix[sizeof(ScenarioLoadResult::runPrefix)] = {}; // Outlives the load result
     if (config.scenarioConfigPath != nullptr) {
         ScenarioLoadResult loaded = LoadScenariosFromJson(config.scenarioConfigPath);
         if (!loaded.ok) {
@@ -102,7 +103,8 @@ int main(int argc, char** argv) {
 
         // Auto-set runPrefix from config if CLI didn't override
         if (!config.hasExplicitRunPrefix && loaded.runPrefix[0] != '\0') {
-            config.runPrefix = loaded.runPrefix;
+            snprintf(runPrefix, sizeof(runPrefix), "%s", loaded.runPrefix);
+            config.runPrefix = runPrefix;
         }
     }
 
