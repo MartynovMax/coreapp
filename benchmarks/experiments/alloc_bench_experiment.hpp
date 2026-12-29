@@ -9,10 +9,7 @@
 #include "../workload/workload_params.hpp"
 #include "../common/seeded_rng.hpp"
 #include "../events/event_bus.hpp"
-#include "core/memory/bump_arena.hpp"
-#include "core/memory/arena.hpp"
-#include "core/memory/pool_allocator.hpp"
-#include "core/memory/segregated_list_allocator.hpp"
+#include "core/memory/core_allocator.hpp"
 
 namespace core::bench {
 
@@ -27,6 +24,17 @@ enum class AllocatorType {
     SegregatedList,
     External = 255,
 };
+
+inline constexpr const char* AllocatorTypeName(AllocatorType type) noexcept {
+    switch (type) {
+        case AllocatorType::External:       return "external";
+        case AllocatorType::Malloc:         return "malloc";
+        case AllocatorType::MonotonicArena: return "monotonic_arena";
+        case AllocatorType::Pool:           return "pool_allocator";
+        case AllocatorType::SegregatedList: return "segregated_list";
+    }
+    return "unknown";
+}
 
 // ----------------------------------------------------------------------------
 // WorkloadProfile — one of the three matrix workload shapes
@@ -131,7 +139,8 @@ private:
     AllocBenchConfig _config;
     class AllocatorReplay* _replay = nullptr;
 
-    core::IAllocator* _allocator = nullptr;
+    class BenchmarkAllocator* _backend = nullptr;
+    core::IAllocator* _allocator = nullptr;   // Owned by _backend
     EventBus          _eventBus;
     bool              _hasEventSinks = false;
 
@@ -141,48 +150,11 @@ private:
     u32       _warmupIndex = 0;
     u64       _failedAllocations = 0;
 
-    // MonotonicArena storage (owned)
-    core::BumpArena*             _arena        = nullptr;
-    core::ArenaAllocatorAdapter* _arenaAdapter = nullptr;
-
-    // PoolAllocator storage (owned)
-    core::PoolAllocator* _pool = nullptr;
-
-    // Benchmark requests carry the exact size back to Deallocate. Track
-    // overlapping live fallback bytes rather than cumulative traffic.
-    class FallbackMeter final : public IAllocator {
-    public:
-        void* Allocate(const AllocationRequest& request) noexcept override {
-            void* ptr = backing->Allocate(request);
-            if (ptr) {
-                live += request.size;
-                if (live > peak) peak = live;
-            }
-            return ptr;
-        }
-        void Deallocate(const AllocationInfo& info) noexcept override {
-            if (!info.ptr) return;
-            ASSERT(info.size <= live);
-            live -= info.size;
-            backing->Deallocate(info);
-        }
-        IAllocator* backing = nullptr;
-        u64 live = 0;
-        u64 peak = 0;
-    } _fallbackMeter;
-
-    // SegregatedListAllocator storage (owned)
-    core::SegregatedListAllocator* _segregated = nullptr;
-
     // LifetimeTracker (placement-new into _trackerMem, allocated from default allocator)
     void*            _trackerMem    = nullptr;
     LifetimeTracker* _sharedTracker = nullptr;
 
     void RunPair(u32 repetitionIndex, bool warmup);
-    void SetupAllocator();
-    void ResetAllocator() noexcept;
-    bool UsesReset() const noexcept;
-    void TeardownAllocator() noexcept;
 
     static void ArenaReclaimCallback(PhaseContext& ctx)    noexcept;
     static void StandardReclaimCallback(PhaseContext& ctx) noexcept;

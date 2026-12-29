@@ -4,10 +4,9 @@
 // =============================================================================
 
 #include "alloc_bench_experiment.hpp"
-#include "external_allocator.hpp"
+#include "benchmark_allocator.hpp"
 
 #include <new>
-#include <stdexcept>
 #include "allocator_replay.hpp"
 
 #include "../common/allocator_capabilities.hpp"
@@ -48,17 +47,6 @@ public:
 private:
     EventBus& _bus;
 };
-
-// Default size classes for SegregatedListAllocator
-static const core::SizeClassConfig kSegSizeClasses[] = {
-    {  16, 2048 },
-    {  32, 2048 },
-    {  64, 2048 },
-    { 128, 2048 },
-    { 256, 2048 },
-    { 512, 2048 },
-};
-static constexpr u32 kSegClassCount = 6;
 
 bool ImmediateCompletion(const PhaseContext& /*ctx*/) noexcept {
     return true;
@@ -119,17 +107,6 @@ u64 RunPhaseOnce(
     return exec.GetStats().failedAllocCount;
 }
 
-// Compute arena backing capacity for MonotonicArena scenarios.
-// All operations are allocs (ratio forced to 1.0), so total bytes =
-// (rampUpOps + steadyOps) * avgSize * 1.25 safety factor.
-core::memory_size ComputeArenaCapacity(const AllocBenchConfig& cfg) noexcept {
-    const u64 avgSize     = ((u64)cfg.sizeMin + cfg.sizeMax) / 2;
-    const u64 totalAllocs = (u64)cfg.maxLiveObjects + cfg.operationCount;
-    const u64 bytes       = totalAllocs * avgSize * 5 / 4; // 1.25x safety
-    const u64 minimum     = 1024 * 1024; // at least 1 MB
-    return static_cast<core::memory_size>(bytes < minimum ? minimum : bytes);
-}
-
 } // namespace
 
 // ============================================================================
@@ -175,40 +152,11 @@ const char* AllocBenchExperiment::Description() const noexcept {
 }
 
 const char* AllocBenchExperiment::AllocatorName() const noexcept {
-    switch (_config.allocatorType) {
-        case AllocatorType::External:       return "external";
-        case AllocatorType::Malloc:         return "malloc";
-        case AllocatorType::MonotonicArena: return "monotonic_arena";
-        case AllocatorType::Pool:           return "pool_allocator";
-        case AllocatorType::SegregatedList: return "segregated_list";
-    }
-    return "unknown";
+    return AllocatorTypeName(_config.allocatorType);
 }
 
 u64 AllocBenchExperiment::QueryFootprint() const noexcept {
-    switch (_config.allocatorType) {
-        case AllocatorType::External:
-#ifdef COREAPP_HAS_EXTERNAL_ALLOCATOR
-            return _allocator ? static_cast<const ExternalAllocator*>(_allocator)->ReservedBytes() : 0;
-#else
-            return 0;
-#endif
-        case AllocatorType::Malloc:
-            return 0; // malloc has no capacity introspection
-        case AllocatorType::MonotonicArena:
-            return _arena ? static_cast<u64>(_arena->Capacity()) : 0u;
-        case AllocatorType::Pool:
-            return _pool ? static_cast<u64>(_pool->CapacityBytes()) : 0u;
-        case AllocatorType::SegregatedList: {
-            if (!_segregated) return 0u;
-            u64 total = 0;
-            for (u32 i = 0; i < _segregated->SizeClassCount(); ++i) {
-                total += static_cast<u64>(_segregated->ClassCapacityBytes(i));
-            }
-            return total + _fallbackMeter.peak;
-        }
-    }
-    return 0;
+    return _backend ? _backend->Footprint() : 0;
 }
 
 u64 AllocBenchExperiment::FootprintQueryCallback(void* userData) noexcept {
@@ -216,92 +164,11 @@ u64 AllocBenchExperiment::FootprintQueryCallback(void* userData) noexcept {
 }
 
 u64 AllocBenchExperiment::QueryFallbackCount() const noexcept {
-    if (_config.allocatorType == AllocatorType::SegregatedList && _segregated) {
-        return _segregated->FallbackCount();
-    }
-    return 0;
+    return _backend ? _backend->FallbackCount() : 0;
 }
 
 u64 AllocBenchExperiment::FallbackCountQueryCallback(void* userData) noexcept {
     return static_cast<const AllocBenchExperiment*>(userData)->QueryFallbackCount();
-}
-
-// Setup / Teardown helpers ---------------------------------------------------
-
-void AllocBenchExperiment::SetupAllocator() {
-    IAllocator& bk = core::GetDefaultAllocator();
-
-    switch (_config.allocatorType) {
-
-        case AllocatorType::External:
-#ifdef COREAPP_HAS_EXTERNAL_ALLOCATOR
-            _allocator = CreateExternalAllocator(_config).release();
-#endif
-            if (!_allocator) throw std::runtime_error("Could not create external allocator");
-            break;
-        case AllocatorType::Malloc:
-            _allocator = &core::GetDefaultAllocator();
-            break;
-
-        case AllocatorType::MonotonicArena: {
-            const core::memory_size cap = ComputeArenaCapacity(_config);
-            _arena        = new core::BumpArena(cap, bk);
-            _arenaAdapter = new core::ArenaAllocatorAdapter(*_arena);
-            _allocator    = _arenaAdapter;
-            break;
-        }
-
-        case AllocatorType::Pool: {
-            const u32 blockSize  = _config.poolBlockSize  ? _config.poolBlockSize  : _config.sizeMax;
-            const u64 blockCount = _config.PoolCapacity();
-            const auto stride = core::detail::ComputeBlockSize(blockSize, CORE_DEFAULT_ALIGNMENT);
-            if (!stride || !blockCount || blockCount > static_cast<memory_size>(-1) / stride) {
-                FATAL("Pool size exceeds the supported range");
-            }
-            _pool      = new core::PoolAllocator(blockSize, static_cast<memory_size>(blockCount), bk);
-            _allocator = _pool;
-            break;
-        }
-
-        case AllocatorType::SegregatedList:
-            _fallbackMeter.backing = &bk;
-            // Same 32-byte class capacity as the multi-class control.
-            if (_config.workload == WorkloadProfile::IdealFit32) {
-                static constexpr core::SizeClassConfig single[] = {{32, 2048}};
-                _segregated = new core::SegregatedListAllocator(single, 1, bk, _fallbackMeter);
-            } else {
-                _segregated = new core::SegregatedListAllocator(kSegSizeClasses, kSegClassCount, bk, _fallbackMeter);
-            }
-            _allocator  = _segregated;
-            break;
-    }
-
-    ASSERT(_allocator != nullptr);
-}
-
-void AllocBenchExperiment::TeardownAllocator() noexcept {
-    // Destroy in reverse construction order; each owns its backing buffer.
-    if (_config.allocatorType == AllocatorType::External) delete _allocator;
-    delete _segregated;  _segregated  = nullptr;
-    delete _pool;        _pool        = nullptr;
-    delete _arenaAdapter; _arenaAdapter = nullptr;
-    delete _arena;       _arena       = nullptr;
-    _allocator = nullptr;
-}
-
-void AllocBenchExperiment::ResetAllocator() noexcept {
-    if (_arena) _arena->Reset();
-#ifdef COREAPP_HAS_EXTERNAL_ALLOCATOR
-    if (_config.allocatorType == AllocatorType::External && ExternalAllocatorUsesReset())
-        static_cast<ExternalAllocator*>(_allocator)->Reset();
-#endif
-}
-
-bool AllocBenchExperiment::UsesReset() const noexcept {
-#ifdef COREAPP_HAS_EXTERNAL_ALLOCATOR
-    if (_config.allocatorType == AllocatorType::External) return ExternalAllocatorUsesReset();
-#endif
-    return IsResetOnly(_config.allocatorType);
 }
 
 // Lifecycle ------------------------------------------------------------------
@@ -313,11 +180,13 @@ void AllocBenchExperiment::Setup(const ExperimentParams& params) {
     _warmupIndex = 0;
     _failedAllocations = 0;
 
-    SetupAllocator();
+    _backend = new BenchmarkAllocator();
+    _backend->Setup(_config);
+    _allocator = _backend->Get();
 
     const bool isResetOnlyOrLongLived =
         (_config.lifetime == LifetimeModel::LongLived) ||
-        UsesReset();
+        _backend->UsesReset();
     const u64 _totalAllocCapacity = (u64)_config.maxLiveObjects + _config.operationCount + 512;
     const u32 trackerCapacity = isResetOnlyOrLongLived
         ? static_cast<u32>(_totalAllocCapacity > 0x7FFFFFFFu ? 0x7FFFFFFFu : _totalAllocCapacity)
@@ -360,7 +229,7 @@ void AllocBenchExperiment::Warmup() {
     _failedAllocations += RunPhaseOnce(_allocator, sink, "Warmup", Name(),
                  PhaseType::Warmup, _warmupIndex++, warm, ReclaimMode::FreeAll);
     // Per-object deallocation is a no-op for a monotonic arena.
-    ResetAllocator();
+    _backend->Reset();
     // Prime both complete passes without publishing measurement events.
     RunPair(_warmupIndex - 1, true);
 }
@@ -376,7 +245,7 @@ void AllocBenchExperiment::RunPair(u32 repetitionIndex, bool warmup) {
     BusBroadcastSink busSink(_eventBus);
     IEventSink* sink = !warmup && _hasEventSinks ? &busSink : nullptr;
 
-    const bool isResetOnly = UsesReset();
+    const bool isResetOnly = _backend->UsesReset();
     const bool isLongLived = (_config.lifetime == LifetimeModel::LongLived);
     const f32  steadyRatio = (isResetOnly || isLongLived) ? 1.0f : _config.allocFreeRatio;
 
@@ -425,19 +294,18 @@ void AllocBenchExperiment::RunPair(u32 repetitionIndex, bool warmup) {
     }
     busSink.replay = _replay->Run(*_allocator);
     _failedAllocations += busSink.replay.failures;
-    ResetAllocator();
+    _backend->Reset();
     _trackerRng = SeededRNG(_seed + 101);
 
     // Footprint includes live objects from RampUp. Fallback traffic below
     // counts only requests issued during the timed phase.
-    ASSERT(_fallbackMeter.live == 0);
-    _fallbackMeter.peak = 0;
+    _backend->ResetFallbackPeak();
 
     _failedAllocations += RunPhaseOnce(_allocator, sink, "RampUp", Name(),
                  PhaseType::RampUp, repetitionIndex,
                  ramp, ReclaimMode::None, _sharedTracker);
 
-    if (_segregated) _segregated->ResetFallbackCount();
+    _backend->ResetFallbackCount();
 
     _failedAllocations += RunPhaseOnce(_allocator, sink, "Steady", Name(),
                  PhaseType::Steady, repetitionIndex,
@@ -447,7 +315,7 @@ void AllocBenchExperiment::RunPair(u32 repetitionIndex, bool warmup) {
                  /*completionCheck=*/nullptr,
                  /*userData=*/this,
                  /*footprintCallback=*/AllocBenchExperiment::FootprintQueryCallback,
-                 /*fallbackCountCallback=*/(_config.allocatorType == AllocatorType::SegregatedList)
+                 /*fallbackCountCallback=*/_backend->TracksFallback()
                      ? AllocBenchExperiment::FallbackCountQueryCallback : nullptr);
 
     if (isResetOnly) {
@@ -490,7 +358,9 @@ void AllocBenchExperiment::Teardown() noexcept {
         _trackerMem = nullptr;
     }
 
-    TeardownAllocator();
+    delete _backend;
+    _backend = nullptr;
+    _allocator = nullptr;
 
     _hasEventSinks = false;
     _seed       = 0;
@@ -513,7 +383,7 @@ void AllocBenchExperiment::ArenaReclaimCallback(PhaseContext& ctx) noexcept {
     }
 
     // Actually free all arena memory in one shot
-    self->ResetAllocator();
+    self->_backend->Reset();
 }
 
 void AllocBenchExperiment::StandardReclaimCallback(PhaseContext& ctx) noexcept {

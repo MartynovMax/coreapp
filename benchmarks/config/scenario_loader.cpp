@@ -50,17 +50,6 @@ bool ParseWorkloadProfile(const std::string& s, WorkloadProfile& out) noexcept {
     return false;
 }
 
-const char* AllocatorTypeName(AllocatorType t) noexcept {
-    switch (t) {
-        case AllocatorType::External:       return "external";
-        case AllocatorType::Malloc:         return "malloc";
-        case AllocatorType::MonotonicArena: return "monotonic_arena";
-        case AllocatorType::Pool:           return "pool_allocator";
-        case AllocatorType::SegregatedList: return "segregated_list";
-        default:                            return "unknown";
-    }
-}
-
 // Persistent storage for scenario name strings (loaded scenarios live until program exit).
 // Simple bump allocator: enough for 256 scenarios × 128 chars each.
 static constexpr usize kNameStorageSize = kMaxLoadedScenarios * 128;
