@@ -205,7 +205,10 @@ jobs:
         run: cmake -S . -B build -DBUILD_BENCHMARKS=ON -DCMAKE_BUILD_TYPE=Release
       
       - name: Build benchmarks
-        run: cmake --build build --config Release --target coreapp_benchmarks
+        run: cmake --build build --config Release --parallel ${{ env.BUILD_PARALLEL_LEVEL }} --target coreapp_benchmarks benchmark_tests
+
+      - name: Run benchmark tests
+        run: ctest --test-dir build -C Release -R benchmark_tests --output-on-failure
       
       - name: Test benchmark runner (Unix)
         if: runner.os != 'Windows'
