@@ -31,6 +31,8 @@ mkdir -p results
   --measurements=timer,counter --format=all --out=results/fixed-small
 ```
 
+Article 2 has its own configuration with objects of different lifetimes in one live set. See the [mixed-lifetime scenarios](docs/article2_mixed_lifetimes.md).
+
 Omit the filter to run every registered experiment. To run the full article matrix with per-scenario artifacts, see the [workspace batch workflow](../workspace/README.md).
 
 ## Verify the full article matrix

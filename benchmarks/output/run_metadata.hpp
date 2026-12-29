@@ -67,6 +67,7 @@ struct RunMetadata {
     const char* commandLine = "";             // Reconstructed command line
     const char* configPath = "";              // Scenario config path (if any)
     const char* benchVersion = "unknown";     // Benchmark suite version (from ver.txt)
+    const char* workloadsJson = nullptr;      // JSON array describing mixed-lifetime workloads (if any)
 };
 
 } // namespace bench

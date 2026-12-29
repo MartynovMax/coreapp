@@ -128,6 +128,23 @@ void JsonlTimeSeriesWriter::WriteEventRecord(const Event& event) noexcept {
             fprintf(_file, "}");
             fprintf(_file, "}");
             return;
+        case EventType::LifetimeClassSample: {
+            const auto& c = event.data.lifetimeClass;
+            fprintf(_file, "LifetimeClassSample\",\"stage\":\"");
+            EscapeJsonString(c.stage);
+            fprintf(_file, "\",\"stage_index\":%u,\"lifetime_class\":\"", c.stageIndex);
+            EscapeJsonString(c.name);
+            fprintf(_file, "\",\"class_index\":%u,\"alloc_count\":%llu,\"alloc_bytes\":%llu,"
+                           "\"free_count\":%llu,\"free_bytes\":%llu,\"live_count\":%llu,\"live_bytes\":%llu}}",
+                    c.classIndex,
+                    static_cast<unsigned long long>(c.allocCount),
+                    static_cast<unsigned long long>(c.allocBytes),
+                    static_cast<unsigned long long>(c.freeCount),
+                    static_cast<unsigned long long>(c.freeBytes),
+                    static_cast<unsigned long long>(c.liveCount),
+                    static_cast<unsigned long long>(c.liveBytes));
+            return;
+        }
         case EventType::Allocation: fprintf(_file, "Allocation"); break;
         case EventType::Free: fprintf(_file, "Free"); break;
         case EventType::AllocatorReset: fprintf(_file, "AllocatorReset"); break;

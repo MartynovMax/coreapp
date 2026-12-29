@@ -119,6 +119,7 @@ AllocBenchExperiment::AllocBenchExperiment(const AllocBenchConfig& config) noexc
 
 IExperiment* AllocBenchExperiment::Create(const AllocBenchConfig& config) noexcept {
     if (config.retentionGroups) return CreateGroupRetentionExperiment(config);
+    if (config.mixedLifetimes) return CreateMixedLifetimeExperiment(config);
     return new AllocBenchExperiment(config);
 }
 

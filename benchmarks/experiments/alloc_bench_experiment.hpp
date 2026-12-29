@@ -7,6 +7,7 @@
 
 #include "../runner/experiment_interface.hpp"
 #include "../workload/workload_params.hpp"
+#include "../workload/mixed_lifetime.hpp"
 #include "../common/seeded_rng.hpp"
 #include "../events/event_bus.hpp"
 #include "core/memory/core_allocator.hpp"
@@ -48,6 +49,7 @@ enum class WorkloadProfile {
     VariableSizeLarge,  // 8–512 bytes, 1M ops, 10k live, ratio 0.5 (scale test)
     HeavyChurn,         // 16–64 bytes, 200k ops, 200 live, ratio 0.9 (extreme churn)
     IdealFit32,         // 32×32 bytes, 100k ops, 1000 live, ratio 0.5, size_classes=[32]
+    MixedLifetime,      // Parameters come from AllocBenchConfig::mixedLifetimes
 };
 
 // ----------------------------------------------------------------------------
@@ -81,6 +83,9 @@ struct AllocBenchConfig {
     u32 retentionGroups = 0;
     u32 survivorsPerGroup = 0;
 
+    // Null selects the usual workload with one lifetime model. Not owned.
+    const MixedLifetimeWorkload* mixedLifetimes = nullptr;
+
     [[nodiscard]] constexpr u64 PoolCapacity() const noexcept {
         if (poolBlockCount) return poolBlockCount;
         if (lifetime != LifetimeModel::LongLived) return static_cast<u64>(maxLiveObjects) + 512;
@@ -99,6 +104,7 @@ struct AllocBenchConfig {
 
 class LifetimeTracker;
 IExperiment* CreateGroupRetentionExperiment(const AllocBenchConfig& config);
+IExperiment* CreateMixedLifetimeExperiment(const AllocBenchConfig& config);
 
 class AllocBenchExperiment final : public IExperiment {
 public:
@@ -163,7 +169,7 @@ private:
 // Compute a stable 32-bit FNV-1a hash of scenario workload parameters.
 // Use this to detect silent drift when scenario names stay the same but
 // parameters change between runs.
-inline constexpr u32 ComputeAllocBenchParamsHash(const AllocBenchConfig& cfg) noexcept {
+inline u32 ComputeAllocBenchParamsHash(const AllocBenchConfig& cfg) noexcept {
     u32 h = 2166136261u;
     auto mix = [&](u32 v) noexcept { h = (h ^ v) * 16777619u; };
     mix(2); // Paired replay and deterministic repetition protocol
@@ -184,6 +190,7 @@ inline constexpr u32 ComputeAllocBenchParamsHash(const AllocBenchConfig& cfg) no
         mix(cfg.retentionGroups);
         mix(cfg.survivorsPerGroup);
     }
+    if (cfg.mixedLifetimes) mix(HashMixedLifetimeWorkload(*cfg.mixedLifetimes));
     // Encode allocFreeRatio as fixed-point (4 decimal places) to avoid FP reinterpret_cast
     mix(static_cast<u32>(cfg.allocFreeRatio * 10000.0f + 0.5f));
     return h;
