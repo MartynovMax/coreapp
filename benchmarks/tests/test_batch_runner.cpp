@@ -11,7 +11,9 @@
 #include "../experiments/null_experiment.hpp"
 #include "test_helpers.hpp"
 #include <gtest/gtest.h>
+#include <filesystem>
 #include <fstream>
+#include <random>
 #include <string>
 #include <cstdio>
 
@@ -43,19 +45,6 @@ std::string ReadAll(const char* path) {
                        std::istreambuf_iterator<char>());
 }
 
-// Recursively remove a directory tree (best-effort, for test cleanup)
-#ifdef _WIN32
-void RemoveTree(const std::string& path) {
-    std::string cmd = "rmdir /s /q \"" + path + "\" >nul 2>&1";
-    system(cmd.c_str());
-}
-#else
-void RemoveTree(const std::string& path) {
-    std::string cmd = "rm -rf \"" + path + "\"";
-    system(cmd.c_str());
-}
-#endif
-
 // Register N null experiments with article1-style names
 void RegisterNullScenarios(ExperimentRegistry& registry, u32 count) {
     static const char* names[] = {
@@ -74,15 +63,34 @@ void RegisterNullScenarios(ExperimentRegistry& registry, u32 count) {
     }
 }
 
+// BatchRunner writes to runs/ in the current directory. Work in a temporary
+// directory, so that the tests cannot delete existing results.
+class BatchRunnerTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        _previous = std::filesystem::current_path();
+        _directory = std::filesystem::temp_directory_path() /
+                     ("coreapp_batch_runner_test_" + std::to_string(std::random_device{}()));
+        std::filesystem::create_directories(_directory);
+        std::filesystem::current_path(_directory);
+    }
+    void TearDown() override {
+        std::filesystem::current_path(_previous);
+        std::error_code error;
+        std::filesystem::remove_all(_directory, error);
+    }
+
+private:
+    std::filesystem::path _previous;
+    std::filesystem::path _directory;
+};
+
 } // anonymous namespace
 
 // ---------------------------------------------------------------------------
 // Test: batch run with 2 null scenarios produces manifest and summary
 // ---------------------------------------------------------------------------
-TEST(BatchRunnerTest, BatchRunCreatesManifestAndSummary) {
-    // Clean up from any previous failed run
-    RemoveTree("runs");
-
+TEST_F(BatchRunnerTest, BatchRunCreatesManifestAndSummary) {
     ExperimentRegistry registry;
     RegisterNullScenarios(registry, 2);
 
@@ -141,17 +149,12 @@ TEST(BatchRunnerTest, BatchRunCreatesManifestAndSummary) {
 
     // Verify per-scenario output dirs exist
     EXPECT_NE(manifest.find("\"status\": \"success\""), std::string::npos);
-
-    // Cleanup
-    RemoveTree("runs");
 }
 
 // ---------------------------------------------------------------------------
 // Test: dry-run prints plan but creates no files
 // ---------------------------------------------------------------------------
-TEST(BatchRunnerTest, DryRunCreatesNoFiles) {
-    RemoveTree("runs");
-
+TEST_F(BatchRunnerTest, DryRunCreatesNoFiles) {
     ExperimentRegistry registry;
     RegisterNullScenarios(registry, 2);
 
@@ -177,14 +180,12 @@ TEST(BatchRunnerTest, DryRunCreatesNoFiles) {
 #else
     EXPECT_NE(access("runs", F_OK), 0) << "runs/ directory should not be created in dry-run mode";
 #endif
-
-    RemoveTree("runs"); // just in case
 }
 
 // ---------------------------------------------------------------------------
 // Test: batch with no matching filter returns kNoExperiments
 // ---------------------------------------------------------------------------
-TEST(BatchRunnerTest, EmptyFilterReturnsNoExperiments) {
+TEST_F(BatchRunnerTest, EmptyFilterReturnsNoExperiments) {
     ExperimentRegistry registry;
     RegisterNullScenarios(registry, 2);
 
@@ -203,9 +204,7 @@ TEST(BatchRunnerTest, EmptyFilterReturnsNoExperiments) {
 // ---------------------------------------------------------------------------
 // Test: batch with partial failure returns kPartialFailure
 // ---------------------------------------------------------------------------
-TEST(BatchRunnerTest, PartialFailureReturnsPartialFailure) {
-    RemoveTree("runs");
-
+TEST_F(BatchRunnerTest, PartialFailureReturnsPartialFailure) {
     ExperimentRegistry registry;
 
     // Register one good and one failing scenario
@@ -238,7 +237,5 @@ TEST(BatchRunnerTest, PartialFailureReturnsPartialFailure) {
     ExitCode exitCode = batch.Run();
 
     EXPECT_EQ(exitCode, kPartialFailure);
-
-    RemoveTree("runs");
 }
 

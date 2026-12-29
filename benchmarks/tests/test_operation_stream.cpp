@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 #include <set>
 #include <algorithm>
+#include <cmath>
 
 using namespace core;
 using namespace core::bench;

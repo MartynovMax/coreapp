@@ -43,6 +43,9 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/core
 # Benchmarks
 # ---------------------------------------------------------------------------
 
+# Must precede every directory that registers tests.
+enable_testing()
+
 add_subdirectory(benchmarks)
 		
 # ---------------------------------------------------------------------------
@@ -82,8 +85,6 @@ FetchContent_MakeAvailable(nlohmann_json)
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
-
-enable_testing()
 
 # Helper function to automatically add test suite for a module
 # Usage: add_module_test_suite(core_base "excluded_pattern1" "excluded_pattern2")
