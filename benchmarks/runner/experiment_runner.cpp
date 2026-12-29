@@ -17,6 +17,11 @@ namespace bench {
 
 namespace {
 
+// An explicit CLI seed wins over the scenario seed. Zero means "not set".
+u64 ResolveSeed(const RunConfig& config, const ExperimentDescriptor& scenario) noexcept {
+    return !config.hasExplicitSeed && scenario.scenarioSeed != 0 ? scenario.scenarioSeed : config.seed;
+}
+
 // The final status is known only after the last repetition. Keep names
 // owned here because event producers may use temporary strings. Flush
 // outside the timed phases so disk I/O cannot affect the measurements.
@@ -178,6 +183,19 @@ ExitCode ExperimentRunner::Run(const RunConfig& config) noexcept {
             runMetadata.configPath = config.scenarioConfigPath ? config.scenarioConfigPath : "";
             CollectEnvironmentMetadata(runMetadata);
 
+            // Each workload object starts with the seed that this run uses for it.
+            std::string workloads;
+            for (u32 i = 0; i < experimentCount; ++i) {
+                if (!experiments[i] || !experiments[i]->workloadJson) continue;
+                workloads += workloads.empty() ? "[\n    " : ",\n    ";
+                workloads += "{\"seed\":" + std::to_string(ResolveSeed(config, *experiments[i])) + ",";
+                workloads += experiments[i]->workloadJson + 1;
+            }
+            if (!workloads.empty()) {
+                workloads += "\n  ]";
+                runMetadata.workloadsJson = workloads.c_str();
+            }
+
             OutputConfig outputConfig;
             outputConfig.enableTextOutput = config.enableTextOutput;
             outputConfig.enableTimeSeriesOutput = config.enableTimeSeriesOutput;
@@ -187,7 +205,9 @@ ExitCode ExperimentRunner::Run(const RunConfig& config) noexcept {
 
             outputManager = new OutputManager(outputConfig);
 
-            if (!outputManager->Initialize(runMetadata)) {
+            const bool initialized = outputManager->Initialize(runMetadata);
+            runMetadata.workloadsJson = nullptr; // Only the manifest needs it
+            if (!initialized) {
                 if (config.verbose) {
                     printf("[ExperimentRunner] Failed to initialize OutputManager\n");
                 }
@@ -216,9 +236,7 @@ ExitCode ExperimentRunner::Run(const RunConfig& config) noexcept {
         // 1. explicit CLI flag  → config.hasExplicitSeed / hasExplicitRepetitions / hasExplicitWarmup
         // 2. per-scenario value → desc->scenarioSeed / scenarioRepetitions / scenarioWarmup (non-zero)
         // 3. built-in default   → config.seed=0, config.measuredRepetitions=30, config.warmupIterations=3
-        params.seed = config.hasExplicitSeed
-            ? config.seed
-            : (desc->scenarioSeed != 0 ? desc->scenarioSeed : config.seed);
+        params.seed = ResolveSeed(config, *desc);
 
         params.measuredRepetitions = config.hasExplicitRepetitions
             ? config.measuredRepetitions

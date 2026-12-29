@@ -87,6 +87,11 @@ bool WriteManifest(const char* basePath, const RunMetadata& metadata) noexcept {
     WriteJsonStringField(f, idx, "bench_version",      metadata.benchVersion);
     WriteJsonStringField(f, idx, "build_flags",        metadata.buildFlags);
 
+    // Already serialized by the scenario loader
+    if (metadata.workloadsJson != nullptr) {
+        fprintf(f, ",\n  \"workloads\": %s", metadata.workloadsJson);
+    }
+
     fprintf(f, "\n}\n");
     fclose(f);
     return true;

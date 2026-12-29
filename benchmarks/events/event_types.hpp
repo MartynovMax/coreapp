@@ -31,6 +31,7 @@ enum class EventType : u32 {
     OutOfMemory,
     AllocationFailed,
     PhaseFailure,
+    LifetimeClassSample,
 };
 
 struct Event {
@@ -47,6 +48,7 @@ struct Event {
         FreePayload free;
         AllocatorResetPayload allocatorReset;
         FailurePayload failure;
+        LifetimeClassPayload lifetimeClass;
     } data;
     Event()
         : type(EventType::PhaseBegin),
@@ -69,6 +71,8 @@ struct Event {
                       "AllocatorResetPayload must be trivially copyable for union safety");
         static_assert(core::is_trivially_copyable_v<FailurePayload>(),
                       "FailurePayload must be trivially copyable for union safety");
+        static_assert(core::is_trivially_copyable_v<LifetimeClassPayload>(),
+                      "LifetimeClassPayload must be trivially copyable for union safety");
         static_assert(core::is_trivially_copyable_v<decltype(data)>(),
                       "Event::data union must be trivially copyable");
         

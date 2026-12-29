@@ -1,0 +1,94 @@
+{
+  "run_prefix": "article2",
+  "config_version": 1,
+  "default_seed": 42,
+  "default_repetitions": 30,
+  "default_warmup": 3,
+  "workload_profiles": {
+    "bimodal": {
+      "lifetime_classes": [
+        {"name": "short", "size_min": 16, "size_max": 256, "lifetime": {"type": "exponential", "mean": 256}},
+        {"name": "long", "size_min": 16, "size_max": 256, "lifetime": {"type": "exponential", "mean": 50000}}
+      ],
+      "stages": [
+        {"name": "ramp", "allocations": 200000, "weights": {"short": 98, "long": 2}},
+        {"name": "steady", "allocations": 300000, "weights": {"short": 98, "long": 2}}
+      ]
+    },
+    "trimodal": {
+      "lifetime_classes": [
+        {"name": "short", "size_min": 16, "size_max": 256, "lifetime": {"type": "exponential", "mean": 128}},
+        {"name": "medium", "size_min": 16, "size_max": 256, "lifetime": {"type": "exponential", "mean": 4096}},
+        {"name": "long", "size_min": 16, "size_max": 256, "lifetime": {"type": "exponential", "mean": 50000}}
+      ],
+      "stages": [
+        {"name": "ramp", "allocations": 200000, "weights": {"short": 90, "medium": 9, "long": 1}},
+        {"name": "steady", "allocations": 300000, "weights": {"short": 90, "medium": 9, "long": 1}}
+      ]
+    },
+    "phase_shift": {
+      "lifetime_classes": [
+        {"name": "short", "size_min": 16, "size_max": 256, "lifetime": {"type": "exponential", "mean": 128}},
+        {"name": "medium", "size_min": 16, "size_max": 256, "lifetime": {"type": "exponential", "mean": 4096}},
+        {"name": "long", "size_min": 16, "size_max": 256, "lifetime": {"type": "exponential", "mean": 50000}}
+      ],
+      "stages": [
+        {"name": "ramp", "allocations": 200000, "weights": {"short": 90, "medium": 9, "long": 1}},
+        {"name": "balanced", "allocations": 100000, "weights": {"short": 90, "medium": 9, "long": 1}},
+        {"name": "medium_heavy", "allocations": 100000, "weights": {"short": 60, "medium": 39, "long": 1}},
+        {"name": "short_only", "allocations": 100000, "weights": {"short": 1}},
+        {"name": "balanced_again", "allocations": 100000, "weights": {"short": 90, "medium": 9, "long": 1}}
+      ]
+    },
+    "small_long_large_short": {
+      "lifetime_classes": [
+        {"name": "short", "size_min": 256, "size_max": 512, "lifetime": {"type": "exponential", "mean": 256}},
+        {"name": "long", "size_min": 16, "size_max": 64, "lifetime": {"type": "exponential", "mean": 50000}}
+      ],
+      "stages": [
+        {"name": "ramp", "allocations": 200000, "weights": {"short": 98, "long": 2}},
+        {"name": "steady", "allocations": 300000, "weights": {"short": 98, "long": 2}}
+      ]
+    },
+    "small_short_large_long": {
+      "lifetime_classes": [
+        {"name": "short", "size_min": 16, "size_max": 64, "lifetime": {"type": "exponential", "mean": 256}},
+        {"name": "long", "size_min": 256, "size_max": 512, "lifetime": {"type": "exponential", "mean": 50000}}
+      ],
+      "stages": [
+        {"name": "ramp", "allocations": 200000, "weights": {"short": 98, "long": 2}},
+        {"name": "steady", "allocations": 300000, "weights": {"short": 98, "long": 2}}
+      ]
+    },
+    "anchors_churn": {
+      "lifetime_classes": [
+        {"name": "churn", "size_min": 16, "size_max": 256, "lifetime": {"type": "exponential", "mean": 512}},
+        {"name": "anchor", "size_min": 16, "size_max": 256, "lifetime": {"type": "permanent"}}
+      ],
+      "stages": [
+        {"name": "ramp", "allocations": 20000, "weights": {"churn": 90, "anchor": 10}},
+        {"name": "steady", "allocations": 300000, "weights": {"churn": 1}}
+      ]
+    }
+  },
+  "scenarios": [
+    {"name": "article2/malloc/mixed/bimodal", "allocator": "malloc", "lifetime": "mixed", "workload": "bimodal"},
+    {"name": "article2/malloc/mixed/trimodal", "allocator": "malloc", "lifetime": "mixed", "workload": "trimodal"},
+    {"name": "article2/malloc/mixed/phase_shift", "allocator": "malloc", "lifetime": "mixed", "workload": "phase_shift"},
+    {"name": "article2/malloc/mixed/small_long_large_short", "allocator": "malloc", "lifetime": "mixed", "workload": "small_long_large_short"},
+    {"name": "article2/malloc/mixed/small_short_large_long", "allocator": "malloc", "lifetime": "mixed", "workload": "small_short_large_long"},
+    {"name": "article2/malloc/mixed/anchors_churn", "allocator": "malloc", "lifetime": "mixed", "workload": "anchors_churn"},
+    {"name": "article2/pool_allocator/mixed/bimodal", "allocator": "pool_allocator", "lifetime": "mixed", "workload": "bimodal"},
+    {"name": "article2/pool_allocator/mixed/trimodal", "allocator": "pool_allocator", "lifetime": "mixed", "workload": "trimodal"},
+    {"name": "article2/pool_allocator/mixed/phase_shift", "allocator": "pool_allocator", "lifetime": "mixed", "workload": "phase_shift"},
+    {"name": "article2/pool_allocator/mixed/small_long_large_short", "allocator": "pool_allocator", "lifetime": "mixed", "workload": "small_long_large_short"},
+    {"name": "article2/pool_allocator/mixed/small_short_large_long", "allocator": "pool_allocator", "lifetime": "mixed", "workload": "small_short_large_long"},
+    {"name": "article2/pool_allocator/mixed/anchors_churn", "allocator": "pool_allocator", "lifetime": "mixed", "workload": "anchors_churn"},
+    {"name": "article2/segregated_list/mixed/bimodal", "allocator": "segregated_list", "lifetime": "mixed", "workload": "bimodal"},
+    {"name": "article2/segregated_list/mixed/trimodal", "allocator": "segregated_list", "lifetime": "mixed", "workload": "trimodal"},
+    {"name": "article2/segregated_list/mixed/phase_shift", "allocator": "segregated_list", "lifetime": "mixed", "workload": "phase_shift"},
+    {"name": "article2/segregated_list/mixed/small_long_large_short", "allocator": "segregated_list", "lifetime": "mixed", "workload": "small_long_large_short"},
+    {"name": "article2/segregated_list/mixed/small_short_large_long", "allocator": "segregated_list", "lifetime": "mixed", "workload": "small_short_large_long"},
+    {"name": "article2/segregated_list/mixed/anchors_churn", "allocator": "segregated_list", "lifetime": "mixed", "workload": "anchors_churn"}
+  ]
+}

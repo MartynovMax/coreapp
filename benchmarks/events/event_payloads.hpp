@@ -108,6 +108,20 @@ struct FreePayload {
     u64 opIndex;
 };
 
+// Counters of one lifetime class at the end of a workload stage.
+struct LifetimeClassPayload {
+    const char* stage;
+    const char* name;
+    u32 stageIndex;
+    u32 classIndex;
+    u64 allocCount;     // During the stage
+    u64 allocBytes;
+    u64 freeCount;
+    u64 freeBytes;
+    u64 liveCount;      // At the end of the stage
+    u64 liveBytes;
+};
+
 struct AllocatorResetPayload {
     const char* allocatorName;
     u64 freedCount;

@@ -16,6 +16,14 @@
 //     "scenarios": [ { "name", "allocator", "lifetime", "workload",
 //                      "seed"?(u64), "repetitions"?(u32) }, ... ]
 //   }
+//
+// A profile with "lifetime_classes" and "stages" describes a mixed-lifetime workload
+// and requires "lifetime": "mixed" in its scenarios:
+//   { "lifetime_classes": [ { "name", "size_min", "size_max",
+//                             "lifetime": { "type": "exponential", "mean" }
+//                                       | { "type": "uniform", "min", "max" }
+//                                       | { "type": "permanent" } }, ... ],
+//     "stages": [ { "name", "allocations", "weights": { "<class>": <u32>, ... } }, ... ] }
 // =============================================================================
 
 #include "../experiments/alloc_bench_experiment.hpp"

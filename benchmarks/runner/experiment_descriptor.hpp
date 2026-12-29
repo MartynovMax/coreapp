@@ -29,6 +29,7 @@ struct ExperimentDescriptor {
     u32 scenarioRepetitions = 0;            // Default repetition count for this scenario
     u32 scenarioWarmup      = 0;            // Default warmup iterations for this scenario
     u32 paramsHash          = 0;            // FNV-1a hash of workload parameters (drift detection)
+    const char* workloadJson = nullptr;     // JSON object with workload parameters for the run manifest
 };
 
 } // namespace bench

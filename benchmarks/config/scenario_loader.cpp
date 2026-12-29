@@ -10,6 +10,7 @@
 #include "../runner/experiment_descriptor.hpp"
 #include <nlohmann/json.hpp>
 #include <fstream>
+#include <stdexcept>
 #include <string>
 #include <cstdio>
 
@@ -72,6 +73,136 @@ const char* StoreName(const std::string& str) noexcept {
     return dest;
 }
 
+// Workloads referenced by loaded scenarios. Replaced by the next load.
+constexpr usize kMaxProfiles = 16;
+MixedLifetimeWorkload s_mixedWorkloads[kMaxProfiles];
+
+const char* RequireName(const std::string& name) {
+    const char* stored = StoreName(name);
+    if (!stored) throw std::runtime_error("name storage exhausted");
+    return stored;
+}
+
+// Reject missing, negative and oversized values instead of converting them.
+u64 RequireUnsigned(const nlohmann::json& object, const char* key, u64 limit = 0xFFFFFFFFu) {
+    const auto it = object.find(key);
+    if (it == object.end() || !it->is_number_unsigned() || it->get<u64>() > limit)
+        throw std::runtime_error(std::string("expected an unsigned integer '") + key + "'");
+    return it->get<u64>();
+}
+
+// A misspelled or unsupported parameter must not silently change the experiment.
+void RequireOnlyKeys(const nlohmann::json& object, std::initializer_list<const char*> allowed) {
+    if (!object.is_object()) throw std::runtime_error("expected an object");
+    for (const auto& [key, value] : object.items()) {
+        bool known = false;
+        for (const char* name : allowed) known = known || key == name;
+        if (!known) throw std::runtime_error("unknown key '" + key + "'");
+    }
+}
+
+LifetimeDistribution ParseLifetimeDistribution(const nlohmann::json& value) {
+    LifetimeDistribution result;
+    const auto type = value.at("type").get<std::string>();
+    if (type == "exponential") {
+        RequireOnlyKeys(value, {"type", "mean"});
+        result.type = LifetimeDistributionType::Exponential;
+        result.mean = static_cast<u32>(RequireUnsigned(value, "mean"));
+    } else if (type == "uniform") {
+        RequireOnlyKeys(value, {"type", "min", "max"});
+        result.type = LifetimeDistributionType::Uniform;
+        result.min = static_cast<u32>(RequireUnsigned(value, "min"));
+        result.max = static_cast<u32>(RequireUnsigned(value, "max"));
+    } else if (type == "permanent") {
+        RequireOnlyKeys(value, {"type"});
+        result.type = LifetimeDistributionType::Permanent;
+    } else {
+        throw std::runtime_error("unknown lifetime type '" + type + "'");
+    }
+    return result;
+}
+
+// Throws std::runtime_error or a JSON exception for malformed profiles.
+void ParseMixedLifetimeWorkload(const std::string& name, const nlohmann::json& profile,
+                                MixedLifetimeWorkload& out) {
+    out = MixedLifetimeWorkload{};
+    out.name = RequireName(name);
+    RequireOnlyKeys(profile, {"lifetime_classes", "stages"});
+
+    const auto& classes = profile.at("lifetime_classes");
+    const auto& stages = profile.at("stages");
+    if (!classes.is_array() || classes.size() > MixedLifetimeWorkload::kMaxClasses ||
+        !stages.is_array() || stages.size() > MixedLifetimeWorkload::kMaxStages)
+        throw std::runtime_error("expected at most 8 lifetime_classes and 8 stages");
+
+    for (const auto& item : classes) {
+        RequireOnlyKeys(item, {"name", "size_min", "size_max", "lifetime"});
+        auto& cls = out.classes[out.classCount++];
+        cls.name = RequireName(item.at("name").get<std::string>());
+        cls.size.minSize = static_cast<u32>(RequireUnsigned(item, "size_min"));
+        cls.size.maxSize = static_cast<u32>(RequireUnsigned(item, "size_max"));
+        cls.lifetime = ParseLifetimeDistribution(item.at("lifetime"));
+    }
+    for (const auto& item : stages) {
+        RequireOnlyKeys(item, {"name", "allocations", "weights"});
+        auto& stage = out.stages[out.stageCount++];
+        stage.name = RequireName(item.at("name").get<std::string>());
+        stage.allocations = RequireUnsigned(item, "allocations", MixedLifetimeWorkload::kMaxAllocations);
+        const auto& weights = item.at("weights");
+        if (!weights.is_object()) throw std::runtime_error("expected 'weights' by class name");
+        for (const auto& [className, weight] : weights.items()) {
+            u32 c = 0;
+            while (c < out.classCount && className != out.classes[c].name) ++c;
+            if (c == out.classCount)
+                throw std::runtime_error("unknown lifetime class '" + className + "' in stage weights");
+            stage.weights[c] = static_cast<u32>(RequireUnsigned(weights, className.c_str()));
+        }
+    }
+    for (u32 a = 0; a < out.classCount; ++a)
+        for (u32 b = a + 1; b < out.classCount; ++b)
+            if (std::string(out.classes[a].name) == out.classes[b].name)
+                throw std::runtime_error("duplicate lifetime class name");
+
+    if (const char* error = ValidateMixedLifetimeWorkload(out)) throw std::runtime_error(error);
+}
+
+nlohmann::ordered_json DescribeMixedLifetimeScenario(const AllocBenchConfig& cfg) {
+    const auto& workload = *cfg.mixedLifetimes;
+    nlohmann::ordered_json result;
+    result["scenario"] = cfg.scenarioName;
+    result["workload"] = workload.name;
+    auto& classes = result["lifetime_classes"] = nlohmann::ordered_json::array();
+    for (u32 c = 0; c < workload.classCount; ++c) {
+        const auto& cls = workload.classes[c];
+        nlohmann::ordered_json lifetime;
+        switch (cls.lifetime.type) {
+            case LifetimeDistributionType::Exponential:
+                lifetime["type"] = "exponential";
+                lifetime["mean"] = cls.lifetime.mean;
+                break;
+            case LifetimeDistributionType::Uniform:
+                lifetime["type"] = "uniform";
+                lifetime["min"] = cls.lifetime.min;
+                lifetime["max"] = cls.lifetime.max;
+                break;
+            case LifetimeDistributionType::Permanent:
+                lifetime["type"] = "permanent";
+                break;
+        }
+        classes.push_back({{"name", cls.name}, {"size_min", cls.size.minSize},
+                           {"size_max", cls.size.maxSize}, {"lifetime", lifetime}});
+    }
+    auto& stages = result["stages"] = nlohmann::ordered_json::array();
+    for (u32 s = 0; s < workload.stageCount; ++s) {
+        const auto& stage = workload.stages[s];
+        nlohmann::ordered_json shares;
+        for (u32 c = 0; c < workload.classCount; ++c) shares[workload.classes[c].name] = workload.Share(s, c);
+        stages.push_back({{"name", stage.name}, {"phase", s ? "Steady" : "RampUp"},
+                          {"allocations", stage.allocations}, {"shares", shares}});
+    }
+    return result;
+}
+
 } // anonymous namespace
 
 // Forward declaration — full definition after the second anonymous namespace
@@ -115,9 +246,9 @@ ScenarioLoadResult LoadScenariosFromJson(const char* path) noexcept {
             u64  operationCount = 100000;
             u32  maxLiveObjects = 1000;
             f32  allocFreeRatio = 0.5f;
+            const MixedLifetimeWorkload* mixed = nullptr;
         };
 
-        static constexpr usize kMaxProfiles = 16;
         struct ProfileEntry { std::string name; ProfileParams params; };
         ProfileEntry profiles[kMaxProfiles];
         usize profileCount = 0;
@@ -127,6 +258,17 @@ ScenarioLoadResult LoadScenariosFromJson(const char* path) noexcept {
                 if (profileCount >= kMaxProfiles) break;
                 ProfileParams& p = profiles[profileCount].params;
                 profiles[profileCount].name = key;
+                if (val.contains("lifetime_classes")) {
+                    try {
+                        ParseMixedLifetimeWorkload(key, val, s_mixedWorkloads[profileCount]);
+                    } catch (const std::exception& ex) {
+                        snprintf(result.errorMessage, sizeof(result.errorMessage),
+                                 "Workload '%s': %s", key.c_str(), ex.what());
+                        return result;
+                    }
+                    p.mixed = &s_mixedWorkloads[profileCount++];
+                    continue;
+                }
                 if (val.contains("size_min"))         p.sizeMin        = val["size_min"].get<u32>();
                 if (val.contains("size_max"))         p.sizeMax        = val["size_max"].get<u32>();
                 if (val.contains("operation_count"))  p.operationCount = val["operation_count"].get<u64>();
@@ -236,10 +378,14 @@ ScenarioLoadResult LoadScenariosFromJson(const char* path) noexcept {
                          "Scenario '%s' missing 'lifetime'", cfg.scenarioName);
                 return result;
             }
-            if (!ParseLifetimeModel(item["lifetime"].get<std::string>(), cfg.lifetime)) {
+            const std::string lifetimeName = item["lifetime"].get<std::string>();
+            const bool isMixed = lifetimeName == "mixed";
+            if (isMixed) {
+                cfg.lifetime = LifetimeModel::Random; // Closest single model for allocator adapters
+            } else if (!ParseLifetimeModel(lifetimeName, cfg.lifetime)) {
                 snprintf(result.errorMessage, sizeof(result.errorMessage),
                          "Scenario '%s': unknown lifetime '%s'",
-                         cfg.scenarioName, item["lifetime"].get<std::string>().c_str());
+                         cfg.scenarioName, lifetimeName.c_str());
                 return result;
             }
 
@@ -257,11 +403,26 @@ ScenarioLoadResult LoadScenariosFromJson(const char* path) noexcept {
                          cfg.scenarioName, workloadName.c_str());
                 return result;
             }
+            if (isMixed != (prof->mixed != nullptr)) {
+                snprintf(result.errorMessage, sizeof(result.errorMessage),
+                         "Scenario '%s': lifetime 'mixed' and a workload with lifetime_classes "
+                         "must be used together", cfg.scenarioName);
+                return result;
+            }
             cfg.sizeMin        = prof->sizeMin;
             cfg.sizeMax        = prof->sizeMax;
             cfg.operationCount = prof->operationCount;
             cfg.maxLiveObjects = prof->maxLiveObjects;
             cfg.allocFreeRatio = prof->allocFreeRatio;
+            if (isMixed) {
+                cfg.mixedLifetimes = prof->mixed;
+                cfg.workload       = WorkloadProfile::MixedLifetime;
+                cfg.sizeMin        = prof->mixed->MinSize();
+                cfg.sizeMax        = prof->mixed->MaxSize();
+                cfg.operationCount = prof->mixed->TotalAllocations();
+                // Upper bound. The experiment uses the exact peak of the generated plan.
+                cfg.maxLiveObjects = static_cast<u32>(cfg.operationCount);
+            }
 
             // --- numeric sanity validation ---
             if (cfg.sizeMin < 1) {
@@ -294,7 +455,7 @@ ScenarioLoadResult LoadScenariosFromJson(const char* path) noexcept {
                          cfg.scenarioName);
                 return result;
             }
-            if (!ParseWorkloadProfile(workloadName, cfg.workload)) {
+            if (!isMixed && !ParseWorkloadProfile(workloadName, cfg.workload)) {
                 // findProfile succeeded but ParseWorkloadProfile didn't — should never happen
                 // if both tables are in sync; treat as internal error
                 snprintf(result.errorMessage, sizeof(result.errorMessage),
@@ -406,6 +567,7 @@ static_assert(kMaxLoadedScenarios <= 256,
               "kMaxLoadedScenarios exceeds the factory shim table size (256). "
               "Expand kDynamicFactories or lower kMaxLoadedScenarios.");
 static AllocBenchConfig s_dynamicConfigs[kMaxDynamicFactories];
+static std::string      s_dynamicWorkloads[kMaxDynamicFactories];
 static u32              s_dynamicCount = 0;
 
 template<u32 N>
@@ -460,6 +622,7 @@ static const ExperimentFactory kDynamicFactories[kMaxDynamicFactories] = {
 
 void ResetLoaderState() noexcept {
     s_nameStorageUsed = 0;
+    for (auto& workload : s_mixedWorkloads) workload = MixedLifetimeWorkload{};
     s_dynamicCount = 0;
 }
 
@@ -488,6 +651,10 @@ void RegisterLoadedScenario(ExperimentRegistry& registry,
     desc.scenarioRepetitions = cfg.repetitions;
     desc.scenarioWarmup      = cfg.warmup;
     desc.paramsHash          = ComputeAllocBenchParamsHash(cfg);
+    if (cfg.mixedLifetimes) {
+        s_dynamicWorkloads[idx] = DescribeMixedLifetimeScenario(cfg).dump();
+        desc.workloadJson = s_dynamicWorkloads[idx].c_str();
+    }
 
     registry.Register(desc);
 }

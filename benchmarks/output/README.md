@@ -149,6 +149,23 @@ are freed:
 The checkpoint is outside the timed allocation pass. Peak `reserved_bytes`
 and final live bytes after BulkReclaim refer to different points in the run.
 
+### Lifetime class samples
+
+Mixed-lifetime scenarios emit a `LifetimeClassSample` event for each lifetime
+class at the end of RampUp and of each Steady stage:
+
+| JSONL payload field | Meaning |
+| --- | --- |
+| `stage`, `stage_index` | Name and position of the stage in the workload |
+| `lifetime_class`, `class_index` | Name and position of the class in the workload |
+| `alloc_count`, `alloc_bytes` | Allocations of the class during the stage |
+| `free_count`, `free_bytes` | Frees of the class during the stage |
+| `live_count`, `live_bytes` | Live objects of the class at the end of the stage |
+
+Bytes are requested bytes. The samples are written outside the timed region.
+For these scenarios the run manifest also has a `workloads` array with the
+seed, classes, stages and shares of each scenario.
+
 ### Example: Tick Event (v2)
 
 ```json
