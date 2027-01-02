@@ -8,8 +8,9 @@
 #include "../common/optimization_barriers.hpp"
 #include "../common/resident_memory.hpp"
 #include "../workload/mixed_lifetime.hpp"
+#include "core/containers/dynamic_array.hpp"
 
-#include <vector>
+#include <stdexcept>
 
 namespace core::bench {
 namespace {
@@ -20,12 +21,15 @@ public:
 
     void Setup(const ExperimentParams& params) override {
         _failures = 0;
-        _plan = BuildMixedLifetimePlan(*_config.mixedLifetimes, params.seed);
-        _pointers.assign(_plan.objectCount, nullptr);
+        _pointers.Clear();
+        if (!BuildMixedLifetimePlan(*_config.mixedLifetimes, params.seed, _plan) ||
+            !_pointers.Resize(_plan.objectCount)) {
+            throw std::runtime_error("Not enough memory for the operation plan");
+        }
 
         // Size fixed-capacity allocators for the live set, not for the traffic.
         auto config = _config;
-        config.maxLiveObjects = static_cast<u32>(_plan.stages.back().peakLiveCount);
+        config.maxLiveObjects = static_cast<u32>(_plan.stages.Last().peakLiveCount);
         if (!config.poolBlockCount) config.poolBlockCount = config.maxLiveObjects;
         _backend.Setup(config);
     }
@@ -73,8 +77,8 @@ private:
     }
 
     void Execute(u32 repetition, bool measured) {
-        const size_t rampEnd = _plan.stages.front().end;
-        const size_t steadyEnd = _plan.stages.back().end;
+        const size_t rampEnd = _plan.stages.First().end;
+        const size_t steadyEnd = _plan.stages.Last().end;
 
         _backend.ResetFallbackPeak();
         HighResTimer timer;
@@ -92,7 +96,7 @@ private:
         const u64 fallbacks = _backend.FallbackCount();
 
         const u64 bulkBegin = timer.Now();
-        Replay(steadyEnd, _plan.steps.size());
+        Replay(steadyEnd, _plan.steps.Size());
         const u64 bulkFinish = timer.Now();
 
         _failures += rampFailures + steadyFailures;
@@ -106,7 +110,7 @@ private:
 
         Event steady = MakePhase("Steady", PhaseType::Steady, repetition, steadyBegin, steadyFinish);
         auto& sample = steady.data.phaseComplete;
-        FillPhase(sample, 1, _plan.stages.size());
+        FillPhase(sample, 1, _plan.stages.Size());
         sample.failedAllocCount = sample.replayFailures = steadyFailures;
         sample.replayDurationNs = sample.durationNs;
         sample.rssBefore = rssBefore;
@@ -115,11 +119,11 @@ private:
         sample.fallbackCount = fallbacks;
         sample.hasFallbackTracking = _backend.TracksFallback();
         _bus.Emit(steady);
-        for (size_t s = 1; s < _plan.stages.size(); ++s) EmitClasses(s, steady);
+        for (size_t s = 1; s < _plan.stages.Size(); ++s) EmitClasses(s, steady);
 
         Event bulk = MakePhase("BulkReclaim", PhaseType::BulkReclaim, repetition, bulkBegin, bulkFinish);
         auto& reclaim = bulk.data.phaseComplete;
-        const auto survivors = _plan.stages.back().Total();
+        const auto survivors = _plan.stages.Last().Total();
         reclaim.reclaimFreeCount = reclaim.totalFreeCount = survivors.liveCount;
         reclaim.reclaimBytesFreed = reclaim.totalBytesFreed = survivors.liveBytes;
         _bus.Emit(bulk);
@@ -188,12 +192,12 @@ private:
         return event;
     }
 
-    AllocBenchConfig   _config;
-    MixedLifetimePlan  _plan;
-    std::vector<void*> _pointers;
-    BenchmarkAllocator _backend;
-    EventBus           _bus;
-    u64                _failures = 0;
+    AllocBenchConfig    _config;
+    MixedLifetimePlan   _plan;
+    DynamicArray<void*> _pointers;
+    BenchmarkAllocator  _backend;
+    EventBus            _bus;
+    u64                 _failures = 0;
 };
 
 } // namespace

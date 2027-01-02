@@ -110,6 +110,7 @@ endfunction()
 add_module_test_suite(core_base "test_core_attributes_warnings" "test_core_api" "test_core_attributes")
 add_module_test_suite(core_memory)
 add_module_test_suite(core_concurrency)
+add_module_test_suite(core_containers)
 
 # ---------------------------------------------------------------------------
 # Special test executables with custom configurations
