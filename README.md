@@ -7,6 +7,7 @@ CoreApp is a C++20 low-level library and allocator benchmarking project. It expl
 | Area | What it does |
 | --- | --- |
 | [Memory library](core/memory) | Implements bump arenas, fixed-size pools, and segregated free lists alongside a C runtime heap baseline. |
+| [Containers](core/containers) | Implements a growable array and a priority queue that take their memory from a Core allocator. |
 | [Benchmark scenarios](benchmarks/experiments/static_matrix_registry.cpp) | Defines 39 scenarios that vary allocation sizes, object lifetimes, and churn. The [runner configuration](benchmarks/config/article1_matrix.json) contains the same matrix. |
 | [Workload engine](benchmarks/workload) | Generates operation streams, tracks live allocations, and executes benchmark phases. |
 | [Analysis](benchmarks/analysis/README.md) | Validates benchmark outputs and produces reports, comparisons, and plots. |
