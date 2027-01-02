@@ -80,6 +80,12 @@ MixedLifetimeWorkload TwoClasses(LifetimeDistribution first, LifetimeDistributio
     return w;
 }
 
+MixedLifetimePlan MakePlan(const MixedLifetimeWorkload& workload, u64 seed) {
+    MixedLifetimePlan plan;
+    EXPECT_TRUE(BuildMixedLifetimePlan(workload, seed, plan));
+    return plan;
+}
+
 u32 HashPlan(const MixedLifetimePlan& plan) {
     u32 h = 2166136261u;
     auto mix = [&](u32 v) { h = (h ^ v) * 16777619u; };
@@ -198,13 +204,13 @@ TEST(MixedLifetime, FreesAnObjectBeforeTheAllocationThatEndsItsLifetime) {
     w.stages[1] = MakeStage("steady", 2, {1});
     w.stageCount = 2;
 
-    const auto plan = BuildMixedLifetimePlan(w, 1);
+    const auto plan = MakePlan(w, 1);
     std::string order;
     for (const auto& step : plan.steps) order += (step.allocate ? "+" : "-") + std::to_string(step.object);
     // Object 0 dies before allocation 2. Objects 3 and 4 are left for the bulk reclaim.
     EXPECT_EQ(order, "+0+1-0+2-1+3-2+4-3-4");
 
-    ASSERT_EQ(plan.stages.size(), 2u);
+    ASSERT_EQ(plan.stages.Size(), 2u);
     EXPECT_EQ(plan.stages[0].end, 4u);
     EXPECT_EQ(plan.stages[1].end, 8u);
     const auto steady = plan.stages[1].Total();
@@ -217,13 +223,13 @@ TEST(MixedLifetime, FreesAnObjectBeforeTheAllocationThatEndsItsLifetime) {
 
 TEST(MixedLifetime, CountersAgreeWithTheSteps) {
     const auto w = TwoClasses(Exponential(50), Exponential(2000));
-    const auto plan = BuildMixedLifetimePlan(w, 42);
+    const auto plan = MakePlan(w, 42);
 
     std::vector<int> state(plan.objectCount, 0);
     u64 count[2] = {}, bytes[2] = {}, allocs[2] = {}, frees[2] = {};
     u64 peakCount = 0, peakBytes = 0;
     size_t stage = 0;
-    for (size_t i = 0; i < plan.steps.size(); ++i) {
+    for (size_t i = 0; i < plan.steps.Size(); ++i) {
         const auto& step = plan.steps[i];
         ASSERT_LT(step.lifetimeClass, 2u);
         const auto& size = w.classes[step.lifetimeClass].size;
@@ -243,7 +249,7 @@ TEST(MixedLifetime, CountersAgreeWithTheSteps) {
         peakCount = std::max(peakCount, count[0] + count[1]);
         peakBytes = std::max(peakBytes, bytes[0] + bytes[1]);
 
-        if (stage < plan.stages.size() && i + 1 == plan.stages[stage].end) {
+        if (stage < plan.stages.Size() && i + 1 == plan.stages[stage].end) {
             for (u32 c = 0; c < 2; ++c) {
                 const auto& reported = plan.stages[stage].classes[c];
                 EXPECT_EQ(reported.liveCount, count[c]);
@@ -257,7 +263,7 @@ TEST(MixedLifetime, CountersAgreeWithTheSteps) {
             ++stage;
         }
     }
-    EXPECT_EQ(stage, plan.stages.size());
+    EXPECT_EQ(stage, plan.stages.Size());
     EXPECT_EQ(count[0] + count[1], 0u) << "every object must be freed once";
 }
 
@@ -269,7 +275,7 @@ TEST(MixedLifetime, LiveSetFollowsLittlesLaw) {
     f64 live[2] = {};
     constexpr u32 kSeeds = 10;
     for (u64 seed = 1; seed <= kSeeds; ++seed) {
-        const auto plan = BuildMixedLifetimePlan(w, seed);
+        const auto plan = MakePlan(w, seed);
         for (u32 c = 0; c < 2; ++c) live[c] += static_cast<f64>(plan.stages[1].classes[c].liveCount) / kSeeds;
     }
     EXPECT_NEAR(live[0], 0.9 * 200, 0.1 * 0.9 * 200);
@@ -280,7 +286,7 @@ TEST(MixedLifetime, StageWeightsControlTheMix) {
     auto w = TwoClasses(Exponential(10), Permanent());
     w.stages[0] = MakeStage("ramp", 10000, {3, 1});
     w.stages[1] = MakeStage("steady", 10000, {1, 0});
-    const auto plan = BuildMixedLifetimePlan(w, 5);
+    const auto plan = MakePlan(w, 5);
     const auto anchors = plan.stages[0].classes[1].allocCount;
     EXPECT_NEAR(static_cast<f64>(anchors), 2500.0, 250.0);
     EXPECT_DOUBLE_EQ(w.Share(0, 1), 0.25);
@@ -290,11 +296,34 @@ TEST(MixedLifetime, StageWeightsControlTheMix) {
     EXPECT_EQ(plan.stages[1].classes[1].liveCount, anchors);
 }
 
+TEST(MixedLifetime, PlanCanBeRebuilt) {
+    const auto w = TwoClasses(Exponential(50), Exponential(500));
+    auto plan = MakePlan(w, 1);
+    ASSERT_TRUE(BuildMixedLifetimePlan(w, 42, plan));
+    EXPECT_EQ(HashPlan(plan), HashPlan(MakePlan(w, 42)));
+    EXPECT_EQ(plan.stages.Size(), w.stageCount);
+}
+
+TEST(MixedLifetime, PlanReportsAllocationFailure) {
+    class EmptyAllocator final : public IAllocator {
+    public:
+        void* Allocate(const AllocationRequest&) noexcept override { return nullptr; }
+        void Deallocate(const AllocationInfo&) noexcept override {}
+    } allocator;
+    const auto w = TwoClasses(Exponential(50), Exponential(500));
+    MixedLifetimePlan plan;
+    plan.steps = DynamicArray<MixedLifetimePlan::Step>(allocator);
+    EXPECT_FALSE(BuildMixedLifetimePlan(w, 42, plan));
+    plan = {};
+    plan.stages = DynamicArray<MixedLifetimePlan::Stage>(allocator);
+    EXPECT_FALSE(BuildMixedLifetimePlan(w, 42, plan));
+}
+
 TEST(MixedLifetime, SeedSelectsTheSequence) {
     const auto w = TwoClasses(Exponential(50), Exponential(500));
-    EXPECT_EQ(HashPlan(BuildMixedLifetimePlan(w, 42)), HashPlan(BuildMixedLifetimePlan(w, 42)));
-    EXPECT_NE(HashPlan(BuildMixedLifetimePlan(w, 42)), HashPlan(BuildMixedLifetimePlan(w, 43)));
-    EXPECT_NE(HashPlan(BuildMixedLifetimePlan(w, 0)), HashPlan(BuildMixedLifetimePlan(w, 1)));
+    EXPECT_EQ(HashPlan(MakePlan(w, 42)), HashPlan(MakePlan(w, 42)));
+    EXPECT_NE(HashPlan(MakePlan(w, 42)), HashPlan(MakePlan(w, 43)));
+    EXPECT_NE(HashPlan(MakePlan(w, 0)), HashPlan(MakePlan(w, 1)));
 }
 
 TEST(MixedLifetime, ChangingOneClassKeepsTheOtherRequests) {
@@ -305,9 +334,9 @@ TEST(MixedLifetime, ChangingOneClassKeepsTheOtherRequests) {
         return sizes;
     };
     auto w = TwoClasses(Exponential(50), Exponential(500));
-    const auto before = sizesOfFirst(BuildMixedLifetimePlan(w, 42));
+    const auto before = sizesOfFirst(MakePlan(w, 42));
     w.classes[1] = MakeClass("second", 8, 2048, Uniform(1, 9));
-    EXPECT_EQ(before, sizesOfFirst(BuildMixedLifetimePlan(w, 42)));
+    EXPECT_EQ(before, sizesOfFirst(MakePlan(w, 42)));
 }
 
 TEST(MixedLifetime, HashCoversEveryParameter) {
@@ -407,7 +436,7 @@ TEST(MixedLifetime, Article2SequencesAreStable) {
                             1546363503u, 3711583077u, 464877389u};
     ASSERT_GE(loaded.count, 6u);
     for (u32 i = 0; i < 6; ++i) {
-        EXPECT_EQ(HashPlan(BuildMixedLifetimePlan(*loaded.scenarios[i].mixedLifetimes, 42)), expected[i])
+        EXPECT_EQ(HashPlan(MakePlan(*loaded.scenarios[i].mixedLifetimes, 42)), expected[i])
             << loaded.scenarios[i].scenarioName;
     }
 }
@@ -492,7 +521,7 @@ TEST(MixedLifetime, PoolIsSizedForThePeakLiveSet) {
     cfg.allocatorType = AllocatorType::Pool;
     cfg.mixedLifetimes = &w;
     cfg.sizeMax = w.MaxSize();
-    const u64 peak = BuildMixedLifetimePlan(w, 9).stages.back().peakLiveCount;
+    const u64 peak = MakePlan(w, 9).stages.Last().peakLiveCount;
 
     const auto run = [&](u64& reserved) {
         CollectingSink sink;
@@ -528,7 +557,7 @@ TEST(MixedLifetime, EventsReportThePlan) {
     experiment->RunPhases(0);
     experiment->Teardown();
 
-    const auto plan = BuildMixedLifetimePlan(w, 9);
+    const auto plan = MakePlan(w, 9);
     ASSERT_EQ(sink.events.size(), 7u);
     for (u32 s = 0; s < 2; ++s) {
         const auto& stage = plan.stages[s];
@@ -578,7 +607,7 @@ TEST(MixedLifetime, AllocatorReceivesThePlannedSizes) {
     experiment->RunPhases(1);
     experiment->Teardown();
 
-    const auto plan = BuildMixedLifetimePlan(w, 9);
+    const auto plan = MakePlan(w, 9);
     const u64 classCapacity = 2048u * (16 + 32 + 64 + 128 + 256 + 512);
     u32 steadyPhases = 0;
     for (const auto& event : sink.events) {
@@ -741,8 +770,8 @@ TEST(MixedLifetimeOutput, ManifestAndTimeSeriesDescribeTheClasses) {
 
     std::ifstream series(seriesFile.path);
     u32 samples = 0;
-    const MixedLifetimePlan plans[] = {BuildMixedLifetimePlan(*loaded.scenarios[0].mixedLifetimes, 5),
-                                       BuildMixedLifetimePlan(*loaded.scenarios[1].mixedLifetimes, 6)};
+    const MixedLifetimePlan plans[] = {MakePlan(*loaded.scenarios[0].mixedLifetimes, 5),
+                                       MakePlan(*loaded.scenarios[1].mixedLifetimes, 6)};
     u64 anchorsAfterRamp = 0, anchorsAfterChurn = 0;
     for (std::string line; std::getline(series, line);) {
         const auto record = nlohmann::json::parse(line);

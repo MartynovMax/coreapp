@@ -6,10 +6,7 @@
 #include "mixed_lifetime.hpp"
 #include "operation_stream.hpp"
 #include "core/base/core_assert.hpp"
-
-#include <functional>
-#include <queue>
-#include <utility>
+#include "core/containers/priority_queue.hpp"
 
 namespace core::bench {
 namespace {
@@ -51,6 +48,25 @@ u64 StageWeight(const MixedLifetimeWorkload& workload, u32 stage) noexcept {
     for (u32 c = 0; c < workload.classCount; ++c) sum += workload.stages[stage].weights[c];
     return sum;
 }
+
+struct Object {
+    u32 size;
+    u8 lifetimeClass;
+    bool live;
+};
+
+struct Death {
+    u64 time;
+    u32 object;
+};
+
+// Earliest death first. Objects that die together are freed in allocation order,
+// so no two deaths are equal and the sequence does not depend on the queue.
+struct DiesBefore {
+    bool operator()(const Death& a, const Death& b) const noexcept {
+        return a.time != b.time ? a.time < b.time : a.object < b.object;
+    }
+};
 
 } // namespace
 
@@ -178,20 +194,26 @@ MixedLifetimePlan::ClassCounters MixedLifetimePlan::Stage::Total() const noexcep
     return total;
 }
 
-MixedLifetimePlan BuildMixedLifetimePlan(const MixedLifetimeWorkload& workload, u64 seed) {
+bool BuildMixedLifetimePlan(const MixedLifetimeWorkload& workload, u64 seed,
+                            MixedLifetimePlan& plan) noexcept {
     ASSERT(ValidateMixedLifetimeWorkload(workload) == nullptr);
 
     const u64 total = workload.TotalAllocations();
-    MixedLifetimePlan plan;
+    plan.steps.Clear();
+    plan.stages.Clear();
     plan.objectCount = static_cast<u32>(total);
-    plan.steps.reserve(static_cast<size_t>(2 * total));
-    plan.stages.reserve(workload.stageCount);
+
+    DynamicArray<OperationStream> sizes;
+    DynamicArray<SeededRNG> lifetimes;
+    DynamicArray<Object> objects;
+    PriorityQueue<Death, DiesBefore> deaths;
+    if (!plan.steps.Reserve(static_cast<usize>(2 * total)) || !plan.stages.Reserve(workload.stageCount) ||
+        !sizes.Reserve(workload.classCount) || !lifetimes.Reserve(workload.classCount) ||
+        !objects.Reserve(static_cast<usize>(total))) {
+        return false;
+    }
 
     SeededRNG classRng(DeriveSeed(seed, 0));
-    std::vector<OperationStream> sizes;
-    std::vector<SeededRNG> lifetimes;
-    sizes.reserve(workload.classCount);
-    lifetimes.reserve(workload.classCount);
     for (u32 c = 0; c < workload.classCount; ++c) {
         // Reuse the size distributions of the single-lifetime workloads.
         WorkloadParams params;
@@ -199,17 +221,8 @@ MixedLifetimePlan BuildMixedLifetimePlan(const MixedLifetimeWorkload& workload, 
         params.operationCount = total;
         params.allocFreeRatio = 1.0f;
         params.sizeDistribution = workload.classes[c].size;
-        sizes.emplace_back(params);
-        lifetimes.emplace_back(DeriveSeed(seed, 2ull * c + 2));
+        if (!sizes.EmplaceBack(params) || !lifetimes.EmplaceBack(DeriveSeed(seed, 2ull * c + 2))) return false;
     }
-
-    struct Object { u32 size; u8 lifetimeClass; bool live; };
-    std::vector<Object> objects;
-    objects.reserve(static_cast<size_t>(total));
-
-    // Earliest death first. Objects that die together are freed in allocation order.
-    using Death = std::pair<u64, u32>;
-    std::priority_queue<Death, std::vector<Death>, std::greater<Death>> deaths;
 
     MixedLifetimePlan::ClassCounters counters[MixedLifetimeWorkload::kMaxClasses];
     u64 liveCount = 0, liveBytes = 0, peakCount = 0, peakBytes = 0;
@@ -220,14 +233,13 @@ MixedLifetimePlan BuildMixedLifetimePlan(const MixedLifetimeWorkload& workload, 
         for (auto& c : counters) c.allocCount = c.allocBytes = c.freeCount = c.freeBytes = 0;
 
         for (u64 i = 0; i < stage.allocations; ++i) {
-            const u32 index = static_cast<u32>(objects.size());
+            const u32 index = static_cast<u32>(objects.Size());
 
-            while (!deaths.empty() && deaths.top().first <= index) {
-                const u32 dead = deaths.top().second;
-                deaths.pop();
+            while (!deaths.IsEmpty() && deaths.Top().time <= index) {
+                const u32 dead = deaths.Pop().object;
                 auto& object = objects[dead];
                 object.live = false;
-                plan.steps.push_back({dead, object.size, object.lifetimeClass, false});
+                if (!plan.steps.PushBack({dead, object.size, object.lifetimeClass, false})) return false;
                 auto& c = counters[object.lifetimeClass];
                 ++c.freeCount;
                 c.freeBytes += object.size;
@@ -243,9 +255,9 @@ MixedLifetimePlan BuildMixedLifetimePlan(const MixedLifetimeWorkload& workload, 
 
             const u32 size = sizes[cls].Next(0).size;
             const u64 lifetime = SampleLifetime(workload.classes[cls].lifetime, lifetimes[cls]);
-            objects.push_back({size, cls, true});
-            if (lifetime != kPermanentLifetime) deaths.push({index + lifetime, index});
-            plan.steps.push_back({index, size, cls, true});
+            if (!objects.PushBack({size, cls, true})) return false;
+            if (lifetime != kPermanentLifetime && !deaths.Push({index + lifetime, index})) return false;
+            if (!plan.steps.PushBack({index, size, cls, true})) return false;
 
             auto& c = counters[cls];
             ++c.allocCount;
@@ -259,18 +271,18 @@ MixedLifetimePlan BuildMixedLifetimePlan(const MixedLifetimeWorkload& workload, 
         }
 
         MixedLifetimePlan::Stage result;
-        result.end = plan.steps.size();
+        result.end = plan.steps.Size();
         result.peakLiveCount = peakCount;
         result.peakLiveBytes = peakBytes;
         for (u32 c = 0; c < workload.classCount; ++c) result.classes[c] = counters[c];
-        plan.stages.push_back(result);
+        if (!plan.stages.PushBack(result)) return false;
     }
 
     for (u32 i = 0; i < plan.objectCount; ++i) {
         const auto& object = objects[i];
-        if (object.live) plan.steps.push_back({i, object.size, object.lifetimeClass, false});
+        if (object.live && !plan.steps.PushBack({i, object.size, object.lifetimeClass, false})) return false;
     }
-    return plan;
+    return true;
 }
 
 } // namespace core::bench

@@ -12,7 +12,7 @@
 
 #include "workload_params.hpp"
 #include "common/seeded_rng.hpp"
-#include <vector>
+#include "core/containers/dynamic_array.hpp"
 
 namespace core::bench {
 
@@ -99,7 +99,7 @@ struct MixedLifetimePlan {
     };
 
     struct Stage {
-        size_t end = 0;         // One past the last step
+        usize end = 0;          // One past the last step
         u64 peakLiveCount = 0;  // Since the start of the run
         u64 peakLiveBytes = 0;
         ClassCounters classes[MixedLifetimeWorkload::kMaxClasses] = {};
@@ -107,12 +107,14 @@ struct MixedLifetimePlan {
         [[nodiscard]] ClassCounters Total() const noexcept;
     };
 
-    std::vector<Step> steps;    // All stages, followed by the frees of the survivors
-    std::vector<Stage> stages;
+    DynamicArray<Step> steps;   // All stages, followed by the frees of the survivors
+    DynamicArray<Stage> stages;
     u32 objectCount = 0;
 };
 
 // The workload must pass ValidateMixedLifetimeWorkload().
-MixedLifetimePlan BuildMixedLifetimePlan(const MixedLifetimeWorkload& workload, u64 seed);
+// Returns false when memory runs out. The content of plan is then incomplete.
+CORE_NODISCARD bool BuildMixedLifetimePlan(const MixedLifetimeWorkload& workload, u64 seed,
+                                           MixedLifetimePlan& plan) noexcept;
 
 } // namespace core::bench
